@@ -21,7 +21,10 @@ const th = r => { if (r.error) throw r.error; return r.data; };
 const stationFrom = r => ({ id: r.id, station: r.station, so: r.so, wnaWdt: r.wna_wdt, kind: r.kind, sort: r.sort });
 const resultFrom = r => ({ id: r.id, station: r.station, result: r.result, recordedAt: r.recorded_at, byName: r.by_name, notes: r.notes, createdAt: r.created_at });
 const photoFrom = r => ({ id: r.id, station: r.station, slot: r.slot, path: r.path, takenAt: r.taken_at, uploadedAt: r.uploaded_at });
-const photoPath = (org, station, slot) => `${org}/weiss/${station}/${WEISS_PHOTOS.findIndex(([k]) => k === slot) + 1}_${slot}.jpg`;
+// Each upload gets a file of its own ("5_nameplate_m4x2k1.jpg"): storage lets
+// members add and delete files but not overwrite one, so a Replace — or a retry
+// after an upload that did land — writes a new file and then removes the old.
+const photoPath = (org, station, slot) => `${org}/weiss/${station}/${WEISS_PHOTOS.findIndex(([k]) => k === slot) + 1}_${slot}_${Date.now().toString(36)}.jpg`;
 // datetime-local's "2026-12-01T14:30" for now, in local time.
 const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
@@ -63,33 +66,64 @@ export default function WeissValidationView({ db, toast, readOnly, session }) {
   const fail = e => { toast("⚠ " + (e.message || e), { error: true }); };
 
   /* ---- writes ---- */
-  const record = async ({ station, result, at, by, notes, kind }) => {
+  // On a slow connection a save can land without its answer getting back (the
+  // app gives up after 30 s). Before reporting a failure, look whether it is
+  // there after all.
+  const landed = async (table, match) => {
     try {
-      const row = th(await supabase.from("weiss_results").insert({ org_id: org, station, result, recorded_at: new Date(at).toISOString(),
-        by_name: by.trim(), notes: notes.trim(), created_by: session?.user?.email || "" }).select().single());
+      let q = supabase.from(table).select("*");
+      for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
+      const { data: got } = await q;
+      return got?.[0] || null;
+    } catch { return null; }
+  };
+  const record = async ({ station, result, at, by, notes, kind }) => {
+    const recordedAt = new Date(at).toISOString();
+    const ins = { org_id: org, station, result, recorded_at: recordedAt, by_name: by.trim(), notes: notes.trim(), created_by: session?.user?.email || "" };
+    try {
+      let row;
+      try { row = th(await supabase.from("weiss_results").insert(ins).select().single()); }
+      catch (e) {
+        const same = await landed("weiss_results", { station, result, recorded_at: recordedAt });
+        if (!same) throw e;
+        row = same;
+      }
       const st = data.stations.find(s => s.station === station);
       if (kind !== undefined && kind !== (st?.kind || "")) th(await supabase.from("weiss_stations").update({ kind }).eq("id", st.id));
-      setData(d => ({ ...d, results: [...d.results, resultFrom(row)], stations: d.stations.map(s => s.station === station && kind !== undefined ? { ...s, kind } : s) }));
+      setData(d => ({ ...d, results: [...d.results.filter(r => r.id !== row.id), resultFrom(row)], stations: d.stations.map(s => s.station === station && kind !== undefined ? { ...s, kind } : s) }));
       toast(`${station}: ${result === "PASS" ? "Pass" : "Fail"} at ${fmtStamp(row.recorded_at)} by ${row.by_name}`);
       return true;
     } catch (e) { fail(e); return false; }
   };
-  // A photo into its slot: resized and upright for the report, the file as sent kept beside it.
+  // A photo into its slot, resized and upright for the report. The record is
+  // saved before the file as sent goes up beside it (originals/), so a slow
+  // connection holds up only that copy, not the photo.
   const addPhoto = async (station, slot, file) => {
     try {
       const { blob, takenAt } = await preparePhoto(file);
       const path = photoPath(org, station, slot);
-      const up = await supabase.storage.from("attachments").upload(path, blob, { contentType: "image/jpeg", upsert: true });
+      const up = await supabase.storage.from("attachments").upload(path, blob, { contentType: "image/jpeg" });
       if (up.error) throw up.error;
+      await savePhotoRow(station, slot, path, takenAt);
       const ext = ((file.name || "").match(/\.\w+$/)?.[0] || ".jpg").toLowerCase();
-      await supabase.storage.from("attachments").upload(path.replace(/\/([^/]+)\.jpg$/, `/originals/$1${ext}`), file, { contentType: file.type || "application/octet-stream", upsert: true });
-      return await savePhotoRow(station, slot, path, takenAt);
+      supabase.storage.from("attachments").upload(path.replace(/\/([^/]+)\.jpg$/, `/originals/$1${ext}`), file, { contentType: file.type || "application/octet-stream" })
+        .then(r => { if (r.error) console.warn("original not kept", r.error); }, e => console.warn("original not kept", e));
+      return true;
     } catch (e) { fail(e); return false; }
   };
   const savePhotoRow = async (station, slot, path, takenAt) => {
-    const row = th(await supabase.from("weiss_photos").upsert({ org_id: org, station, slot, path, taken_at: takenAt, uploaded_at: new Date().toISOString() },
-      { onConflict: "org_id,station,slot" }).select().single());
+    const old = data.photos.find(p => p.station === station && p.slot === slot);
+    let row;
+    try {
+      row = th(await supabase.from("weiss_photos").upsert({ org_id: org, station, slot, path, taken_at: takenAt, uploaded_at: new Date().toISOString() },
+        { onConflict: "org_id,station,slot" }).select().single());
+    } catch (e) {
+      row = await landed("weiss_photos", { station, slot, path });
+      if (!row) throw e;
+    }
     setData(d => ({ ...d, photos: [...d.photos.filter(p => !(p.station === station && p.slot === slot)), photoFrom(row)] }));
+    // The photo it replaced is no longer needed (its file as sent stays in originals/).
+    if (old?.path && old.path !== path) supabase.storage.from("attachments").remove([old.path]).catch(() => {});
     return true;
   };
 
@@ -185,7 +219,7 @@ export default function WeissValidationView({ db, toast, readOnly, session }) {
       setKind={async (st, kind) => th(await supabase.from("weiss_stations").update({ kind }).eq("id", st.id))}
       savePhoto={async (station, slot, file, takenAt) => {
         const path = photoPath(org, station, slot);
-        const up = await supabase.storage.from("attachments").upload(path, file, { contentType: "image/jpeg", upsert: true });
+        const up = await supabase.storage.from("attachments").upload(path, file, { contentType: "image/jpeg" });
         if (up.error) throw up.error;
         return savePhotoRow(station, slot, path, takenAt);
       }}

@@ -965,7 +965,11 @@ A station's dialog records **Pass / Fail** stamped with the date and time (now u
 are listed. On a pass it takes the **five photos** — overall panel, panel tag, Weiss validation tag, HIM IP screen,
 motor nameplate — each made upright and at most 2000 px JPEG with the camera's *taken* time read from EXIF, stored in
 the `attachments` bucket under `{org}/weiss/{station}/` with the file as sent under `originals/` (`weiss_photos`, one
-per slot; a new upload replaces it). With a pass and all five, **Validation Report** makes the 2-page PDF laid out as
+per slot; a new upload replaces it). Each upload is a file of its own (`5_nameplate_<stamp>.jpg`) and the one it
+replaces is then deleted, because the storage policies let members add and delete files but not overwrite one — a
+Replace or a retry used to fail with a row-level security error (Rev 2.04). On the plant's slow connection a save can
+land without its answer getting back within the app's 30 s; the page then looks for it before calling it failed, and
+the file as sent goes up only after the photo's record is saved. With a pass and all five, **Validation Report** makes the 2-page PDF laid out as
 `weiss.py report` does (page 1 the station table, notes, overall panel and the signature line; page 2 the other four
 photos). The list shows *x/30 done* with pass / fail / to go and a bar, sorts on every column, exports the Excel
 checklist (`weiss.py checklist`'s columns) and prints the one-page landscape **Printable Checklist** (`weiss.py

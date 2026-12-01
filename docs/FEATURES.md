@@ -955,6 +955,28 @@ sender as `"remittance"`, to the party's preferred contact with the CC ticks) ·
 page, so saved, printed and emailed copies match. A report's own toolbar is the same order: Close · Email · Save PDF ·
 **Print**, above its filters.
 
+**Weiss Validation — TEMPORARY** (Work → Weiss Validation, `views/WeissValidation.jsx`, `lib/weiss.js`,
+`lib/weissPhoto.js`, `lib/weissPdf.js`, migration 046, Rev 2.03). The PowerFlex 755 drive validation on the Weiss
+turntables / trunnions at GM, brought in from `~/src/weiss-validation` (`weiss.py`) and behaving as it does. The 30
+stations of `stations.csv` are seeded by the migration (`weiss_stations`: station, SO#, WNA/WDT); New / Reuse comes
+from the SO# (REUSE → reuse, SO14154 → new, blank → **TBD**, which is TD050TTM1B02) unless set on the station.
+A station's dialog records **Pass / Fail** stamped with the date and time (now unless changed), *Validated by*
+(Tom Jakuszanek by default) and notes; recording again adds a row to `weiss_results`, so earlier results stay and
+are listed. On a pass it takes the **five photos** — overall panel, panel tag, Weiss validation tag, HIM IP screen,
+motor nameplate — each made upright and at most 2000 px JPEG with the camera's *taken* time read from EXIF, stored in
+the `attachments` bucket under `{org}/weiss/{station}/` with the file as sent under `originals/` (`weiss_photos`, one
+per slot; a new upload replaces it). With a pass and all five, **Validation Report** makes the 2-page PDF laid out as
+`weiss.py report` does (page 1 the station table, notes, overall panel and the signature line; page 2 the other four
+photos). The list shows *x/30 done* with pass / fail / to go and a bar, sorts on every column, exports the Excel
+checklist (`weiss.py checklist`'s columns) and prints the one-page landscape **Printable Checklist** (`weiss.py
+printable`, ticks pre-filled). **Import from weiss.py…** takes the NAS *Weiss Validation* folder (or just
+`data/results.json`): every recording incl. history, new / reuse, and photos into empty slots; nothing is added
+twice. Access is the Jobs permission. *Exception to the house rules, agreed as temporary:* the page reads and
+writes its own tables straight through supabase, not the store, so it comes out cleanly. **Settings → Defaults →
+Show the Weiss Validation page** hides it. **To remove:** delete the storage objects under `{org}/weiss/`, `drop table
+weiss_photos, weiss_results, weiss_stations;`, then the four files above, `tests/weiss.test.mjs`, the `weiss` lines in
+`App.jsx` / `lib/permissions.js` and the Settings tick.
+
 **Quotes read like proposals** (`components/QuoteDoc.jsx`, migration 044, Rev 1.99). A quote is numbered
 **QUO-YYMMDD-NN** (`QUO-261123-01`, -02… that day; the lowest free, as proposals are — `saveQuote`; quotes made
 before Rev 1.99 keep their old QUO-0002 numbers). The number can be overridden, as a proposal's can (Rev 2.00): the

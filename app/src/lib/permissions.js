@@ -40,6 +40,7 @@ export const NAV_AREA = {
   quotes: "quotes",
   salesOrders: "salesOrders",
   jobs: "jobs",
+  weiss: "jobs",          // TEMPORARY — Weiss Validation (migration 046)
   tasks: "invoices",
   invoices: "invoices",
   receivables: "receivables",

@@ -1,0 +1,336 @@
+// Work → Weiss Validation (TEMPORARY — migration 046). The PowerFlex 755 drive
+// validation on the Weiss turntables / trunnions at GM, as ~/src/weiss-validation
+// (weiss.py) runs it: 30 stations, Pass / Fail stamped with the date and time,
+// the five photos on a pass, a 2-page report per passed station, the Excel
+// checklist and the one-page paper checklist.
+//
+// Self-contained so it can come out cleanly: it reads and writes its own tables
+// (weiss_*) straight through supabase rather than the store, and its photos sit
+// in the attachments bucket under {org}/weiss/. Shown while
+// settings.weissValidation isn't false (Settings → Defaults).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "../lib/supabaseClient.js";
+import { WEISS_PHOTOS, WEISS_DEFAULT_BY, weissRows, weissSummary, fmtStamp, parseResultsJson, sameRecording } from "../lib/weiss.js";
+import { preparePhoto } from "../lib/weissPhoto.js";
+import { weissReportPdf, weissChecklistPdf } from "../lib/weissPdf.js";
+import { downloadXlsx } from "../lib/excel.js";
+import { Ico, ICONS, Field, Modal, Empty, SortTh, useTableSort } from "../components/ui.jsx";
+import PdfView from "../components/PdfView.jsx";
+
+const th = r => { if (r.error) throw r.error; return r.data; };
+const stationFrom = r => ({ id: r.id, station: r.station, so: r.so, wnaWdt: r.wna_wdt, kind: r.kind, sort: r.sort });
+const resultFrom = r => ({ id: r.id, station: r.station, result: r.result, recordedAt: r.recorded_at, byName: r.by_name, notes: r.notes, createdAt: r.created_at });
+const photoFrom = r => ({ id: r.id, station: r.station, slot: r.slot, path: r.path, takenAt: r.taken_at, uploadedAt: r.uploaded_at });
+const photoPath = (org, station, slot) => `${org}/weiss/${station}/${WEISS_PHOTOS.findIndex(([k]) => k === slot) + 1}_${slot}.jpg`;
+// datetime-local's "2026-12-01T14:30" for now, in local time.
+const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+
+function Result({ r }) {
+  if (!r) return <span className="subtle">—</span>;
+  return <span className={"badge " + (r === "PASS" ? "green" : "red")}><span className="dot"></span>{r === "PASS" ? "Pass" : "Fail"}</span>;
+}
+
+export default function WeissValidationView({ db, toast, readOnly, session }) {
+  const org = db.org?.id;
+  const [data, setData] = useState(null);      // { stations, results, photos }
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState(null);       // station name in the station dialog
+  const [pdf, setPdf] = useState(null);         // { blob, filename }
+  const [busy, setBusy] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const load = async () => {
+    try {
+      const [s, r, p] = await Promise.all([
+        supabase.from("weiss_stations").select("*").order("sort"),
+        supabase.from("weiss_results").select("*").order("recorded_at"),
+        supabase.from("weiss_photos").select("*"),
+      ]);
+      setData({ stations: th(s).map(stationFrom), results: th(r).map(resultFrom), photos: th(p).map(photoFrom) });
+      setErr("");
+    } catch (e) { setErr(e.message || String(e)); }
+  };
+  useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rows = useMemo(() => data ? weissRows(data.stations, data.results, data.photos) : [], [data]);
+  const sum = weissSummary(rows);
+  const shown = rows.filter(r => !search || [r.station, r.so, r.wnaWdt, r.kind, r.result, r.by, r.notes].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const { sorted, sort, onSort } = useTableSort(shown, {
+    n: r => r.n, station: r => r.station, so: r => r.so, wna: r => r.wnaWdt, kind: r => r.kind, result: r => r.result,
+    at: r => r.at, by: r => r.by, photos: r => r.photoCount, notes: r => r.notes,
+  });
+  const fail = e => { toast("⚠ " + (e.message || e), { error: true }); };
+
+  /* ---- writes ---- */
+  const record = async ({ station, result, at, by, notes, kind }) => {
+    try {
+      const row = th(await supabase.from("weiss_results").insert({ org_id: org, station, result, recorded_at: new Date(at).toISOString(),
+        by_name: by.trim(), notes: notes.trim(), created_by: session?.user?.email || "" }).select().single());
+      const st = data.stations.find(s => s.station === station);
+      if (kind !== undefined && kind !== (st?.kind || "")) th(await supabase.from("weiss_stations").update({ kind }).eq("id", st.id));
+      setData(d => ({ ...d, results: [...d.results, resultFrom(row)], stations: d.stations.map(s => s.station === station && kind !== undefined ? { ...s, kind } : s) }));
+      toast(`${station}: ${result === "PASS" ? "Pass" : "Fail"} at ${fmtStamp(row.recorded_at)} by ${row.by_name}`);
+      return true;
+    } catch (e) { fail(e); return false; }
+  };
+  // A photo into its slot: resized and upright for the report, the file as sent kept beside it.
+  const addPhoto = async (station, slot, file) => {
+    try {
+      const { blob, takenAt } = await preparePhoto(file);
+      const path = photoPath(org, station, slot);
+      const up = await supabase.storage.from("attachments").upload(path, blob, { contentType: "image/jpeg", upsert: true });
+      if (up.error) throw up.error;
+      const ext = ((file.name || "").match(/\.\w+$/)?.[0] || ".jpg").toLowerCase();
+      await supabase.storage.from("attachments").upload(path.replace(/\/([^/]+)\.jpg$/, `/originals/$1${ext}`), file, { contentType: file.type || "application/octet-stream", upsert: true });
+      return await savePhotoRow(station, slot, path, takenAt);
+    } catch (e) { fail(e); return false; }
+  };
+  const savePhotoRow = async (station, slot, path, takenAt) => {
+    const row = th(await supabase.from("weiss_photos").upsert({ org_id: org, station, slot, path, taken_at: takenAt, uploaded_at: new Date().toISOString() },
+      { onConflict: "org_id,station,slot" }).select().single());
+    setData(d => ({ ...d, photos: [...d.photos.filter(p => !(p.station === station && p.slot === slot)), photoFrom(row)] }));
+    return true;
+  };
+
+  /* ---- documents ---- */
+  const report = async (row) => {
+    if (!row.ready) { toast(row.result !== "PASS" ? `${row.station} isn't recorded as a pass — no report` : `Still needed: ${row.missing.join(", ")}`); return; }
+    setBusy(row.station);
+    try {
+      const images = {};
+      for (const [slot] of WEISS_PHOTOS) {
+        const p = row.photos[slot];
+        const { data: file, error } = await supabase.storage.from("attachments").download(p.path);
+        if (error) throw error;
+        const bmp = await createImageBitmap(file);
+        const dataUrl = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(file); });
+        images[slot] = { dataUrl, w: bmp.width, h: bmp.height, takenAt: p.takenAt };
+        bmp.close?.();
+      }
+      setPdf(weissReportPdf(row, images));
+    } catch (e) { fail(e); }
+    setBusy("");
+  };
+  const checklist = () => setPdf(weissChecklistPdf(rows));
+  const exportXlsx = () => downloadXlsx("weiss-validation-checklist",
+    ["Station", "SO#", "WNA/WDT", "New/Reuse", "Result", "Date", "Time", "Validated By", "Photos", "Report", "Notes"],
+    sorted.map(r => { const t = fmtStamp(r.at); return [r.station, r.so, r.wnaWdt, r.kind, r.result, t.slice(0, 10), t.slice(11), r.result ? r.by : "",
+      r.result === "PASS" ? `${r.photoCount}/5` : "", r.ready ? "Ready" : "", r.notes]; }),
+    { title: `${sum.total} stations: ${sum.pass} pass, ${sum.fail} fail, ${sum.todo} not done` });
+
+  if (err) return <div className="card"><div className="card-body">
+    <p style={{ color: "var(--neg)", marginTop: 0 }}>Couldn't load the Weiss validation: {err}</p>
+    <p className="subtle">Its tables come with migration 046 — apply it on the NUC.</p>
+    <button className="btn" onClick={load}>Try Again</button></div></div>;
+  if (!data) return <p className="subtle">Loading…</p>;
+
+  const cur = open && rows.find(r => r.station === open);
+  return <div>
+    <div className="card" style={{ marginBottom: 16 }}><div className="card-body" style={{ display: "flex", flexWrap: "wrap", gap: 18, alignItems: "center" }}>
+      <div>
+        <div className="mono" style={{ fontSize: 26, fontWeight: 700 }}>{sum.done}/{sum.total} <span className="subtle" style={{ fontSize: 14, fontWeight: 400 }}>done</span></div>
+        <div className="subtle">{sum.pass} pass · {sum.fail} fail · {sum.todo} to go · {sum.reports} report{sum.reports === 1 ? "" : "s"} ready</div>
+      </div>
+      <div style={{ flex: "1 1 220px", height: 10, borderRadius: 5, background: "var(--canvas)", overflow: "hidden", display: "flex" }}>
+        <div style={{ width: `${100 * sum.pass / (sum.total || 1)}%`, background: "var(--pos)" }} />
+        <div style={{ width: `${100 * sum.fail / (sum.total || 1)}%`, background: "var(--neg)" }} />
+      </div>
+    </div></div>
+    <div className="toolbar">
+      <div className="search"><Ico d={ICONS.search} size={15} /><input className="input" placeholder="Search stations…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+      <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {!readOnly && <button className="btn" onClick={() => setImporting(true)} title="Bring in what weiss.py recorded (data/results.json and its photos)">Import from weiss.py…</button>}
+        <button className="btn" onClick={exportXlsx}><Ico d={ICONS.download} size={15} />Export Excel</button>
+        <button className="btn primary" onClick={checklist}><Ico d={ICONS.print} size={15} />Printable Checklist</button>
+      </div>
+    </div>
+    <div className="card">
+      {rows.length === 0 ? <Empty icon={ICONS.check} title="No stations" msg="Migration 046 seeds the 30 stations." />
+        : <table><thead><tr>
+          <SortTh label="#" col="n" sort={sort} onSort={onSort} num />
+          <SortTh label="Station" col="station" sort={sort} onSort={onSort} />
+          <SortTh label="SO#" col="so" sort={sort} onSort={onSort} />
+          <SortTh label="WNA/WDT" col="wna" sort={sort} onSort={onSort} />
+          <SortTh label="New/Reuse" col="kind" sort={sort} onSort={onSort} />
+          <SortTh label="Result" col="result" sort={sort} onSort={onSort} />
+          <SortTh label="Date / Time" col="at" sort={sort} onSort={onSort} />
+          <SortTh label="Validated By" col="by" sort={sort} onSort={onSort} />
+          <SortTh label="Photos" col="photos" sort={sort} onSort={onSort} num />
+          <SortTh label="Notes" col="notes" sort={sort} onSort={onSort} />
+          <th></th></tr></thead>
+          <tbody>{sorted.map(r => <tr key={r.station} className="clickable" onClick={() => setOpen(r.station)}>
+            <td className="num subtle">{r.n}</td>
+            <td className="doc-id">{r.station}</td>
+            <td className="mono subtle">{r.so || "—"}</td>
+            <td className="mono subtle">{r.wnaWdt || "—"}</td>
+            <td>{r.kind === "TBD" ? <span className="badge amber"><span className="dot"></span>TBD</span> : r.kind === "NEW" ? "New" : "Reuse"}</td>
+            <td><Result r={r.result} />{r.history.length > 0 && <span className="subtle" style={{ marginLeft: 6, fontSize: 12 }} title="Recorded before">+{r.history.length} earlier</span>}</td>
+            <td className="mono subtle nowrap">{fmtStamp(r.at) || "—"}</td>
+            <td>{r.result ? r.by : ""}</td>
+            <td className="num">{r.result === "PASS" ? <span style={{ color: r.photoCount === 5 ? "var(--pos)" : "var(--warn)" }}>{r.photoCount}/5</span> : ""}</td>
+            <td className="subtle" style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.notes}>{r.notes}</td>
+            <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
+              {!readOnly && <button className="btn ghost icon" title="Record pass / fail" onClick={() => setOpen(r.station)}><Ico d={ICONS.check} size={16} /></button>}
+              <button className="btn ghost icon" title={r.ready ? "Validation report" : r.result === "PASS" ? `Report needs: ${r.missing.join(", ")}` : "Report — after a pass and its 5 photos"}
+                disabled={!r.ready || busy === r.station} onClick={() => report(r)}><Ico d={ICONS.print} size={16} /></button>
+            </td>
+          </tr>)}</tbody></table>}
+    </div>
+    {cur && <StationModal row={cur} org={org} readOnly={readOnly} busy={busy === cur.station} onClose={() => setOpen(null)}
+      onRecord={record} onPhoto={addPhoto} onReport={() => report(cur)} />}
+    {importing && <ImportModal data={data} rows={rows} org={org} onClose={() => setImporting(false)} toast={toast} fail={fail}
+      insertResult={async r => th(await supabase.from("weiss_results").insert({ org_id: org, station: r.station, result: r.result, recorded_at: r.recordedAt,
+        by_name: r.byName, notes: r.notes, created_by: (session?.user?.email || "") + " (weiss.py import)" }))}
+      setKind={async (st, kind) => th(await supabase.from("weiss_stations").update({ kind }).eq("id", st.id))}
+      savePhoto={async (station, slot, file, takenAt) => {
+        const path = photoPath(org, station, slot);
+        const up = await supabase.storage.from("attachments").upload(path, file, { contentType: "image/jpeg", upsert: true });
+        if (up.error) throw up.error;
+        return savePhotoRow(station, slot, path, takenAt);
+      }}
+      onDone={load} />}
+    {pdf && <PdfView blob={pdf.blob} filename={pdf.filename} onClose={() => setPdf(null)} />}
+  </div>;
+}
+
+// One station: record Pass / Fail, what was recorded before, and the five photos.
+function StationModal({ row, org, readOnly, busy, onClose, onRecord, onPhoto, onReport }) {
+  const [f, setF] = useState({ result: "", at: localNow(), by: WEISS_DEFAULT_BY, notes: "", kind: row.kindSet });
+  const [saving, setSaving] = useState(false);
+  const [thumbs, setThumbs] = useState({});
+  const [upSlot, setUpSlot] = useState("");
+  const photosRef = useRef(), wantPhotos = useRef(false);
+  const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  // After a pass, on to the photos (on a phone they're below the fold).
+  useEffect(() => { if (wantPhotos.current && row.result === "PASS") { wantPhotos.current = false; photosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, [row.result, row.at]);
+  // Thumbnails of the photos on file (signed for an hour).
+  useEffect(() => {
+    const paths = Object.values(row.photos).map(p => p.path);
+    if (!paths.length) { setThumbs({}); return; }
+    supabase.storage.from("attachments").createSignedUrls(paths, 3600).then(({ data }) =>
+      setThumbs(Object.fromEntries((data || []).map(d => [d.path, d.signedUrl]))));
+  }, [JSON.stringify(Object.values(row.photos).map(p => p.path + p.uploadedAt))]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    setSaving(true);
+    wantPhotos.current = f.result === "PASS" && row.photoCount < 5;
+    const ok = await onRecord({ station: row.station, result: f.result, at: f.at, by: f.by || WEISS_DEFAULT_BY, notes: f.notes,
+      kind: f.kind !== row.kindSet ? f.kind : undefined });
+    setSaving(false);
+    if (ok) setF(p => ({ ...p, result: "", notes: "", at: localNow() })); else wantPhotos.current = false;
+  };
+  const pick = async (slot, file) => { if (!file) return; setUpSlot(slot); await onPhoto(row.station, slot, file); setUpSlot(""); };
+
+  return <Modal wide title={row.station} onClose={onClose}
+    foot={<><button className="btn" onClick={onClose}>Close</button>
+      <button className="btn primary" disabled={!row.ready || busy} onClick={onReport} title={row.ready ? "" : row.result === "PASS" ? "Still needed: " + row.missing.join(", ") : "After a pass and its 5 photos"}>
+        <Ico d={ICONS.print} size={15} />{busy ? "Making the report…" : "Validation Report"}</button></>}>
+    <div className="subtle" style={{ marginBottom: 12 }}>
+      SO# <b className="mono">{row.so || "—"}</b> · <span className="mono">{row.wnaWdt || "—"}</span> · {row.kind === "TBD" ? "new / reuse not known yet" : row.kind === "NEW" ? "New" : "Reuse"}
+      {row.result && <> · now <Result r={row.result} /> {fmtStamp(row.at)} by {row.by}</>}
+    </div>
+
+    {!readOnly && <div className="card" style={{ marginBottom: 14 }}><div className="card-body">
+      <div style={{ fontWeight: 700, marginBottom: 8 }}>{row.result ? "Record again" : "Record the result"}{row.result && <span className="subtle" style={{ fontWeight: 400 }}> — the earlier result is kept</span>}</div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+        <button className={"btn" + (f.result === "PASS" ? " primary" : "")} style={f.result === "PASS" ? { background: "var(--pos)", borderColor: "var(--pos)" } : undefined} onClick={() => set("result", "PASS")}><Ico d={ICONS.check} size={15} />Pass</button>
+        <button className={"btn" + (f.result === "FAIL" ? " primary" : "")} style={f.result === "FAIL" ? { background: "var(--neg)", borderColor: "var(--neg)" } : undefined} onClick={() => set("result", "FAIL")}><Ico d={ICONS.x} size={15} />Fail</button>
+      </div>
+      <div className="row">
+        <Field label="Date / time" hint="Now, unless you change it"><input className="input mono" type="datetime-local" value={f.at} onChange={e => set("at", e.target.value)} /></Field>
+        <Field label="Validated by"><input className="input" value={f.by} onChange={e => set("by", e.target.value)} /></Field>
+        <Field label="New / Reuse" hint={row.so ? "From the SO# column unless set here" : "Not on the list — set it here"}>
+          <select className="select" value={f.kind} onChange={e => set("kind", e.target.value)}>
+            <option value="">{row.so ? `From SO# (${row.so.toUpperCase() === "REUSE" ? "Reuse" : "New"})` : "TBD"}</option><option value="NEW">New</option><option value="REUSE">Reuse</option>
+          </select></Field>
+      </div>
+      <Field label="Notes"><textarea className="input" rows={2} value={f.notes} onChange={e => set("notes", e.target.value)} placeholder="e.g. fault F12" /></Field>
+      <button className="btn primary" disabled={!f.result || saving} onClick={save}><Ico d={ICONS.check} size={15} />{saving ? "Saving…" : f.result ? `Record ${f.result === "PASS" ? "Pass" : "Fail"}` : "Pick Pass or Fail"}</button>
+    </div></div>}
+
+    {row.result === "PASS" && <div ref={photosRef} style={{ marginBottom: 14, scrollMarginTop: 8 }}>
+      <div style={{ fontWeight: 700, marginBottom: 8 }}>Photos <span className="subtle" style={{ fontWeight: 400 }}>{row.photoCount}/5{row.missing.length ? " — still needed: " + row.missing.join(", ") : " — all in"}</span></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 10 }}>
+        {WEISS_PHOTOS.map(([slot, caption]) => {
+          const p = row.photos[slot], url = p && thumbs[p.path];
+          return <div key={slot} style={{ border: "1px solid var(--line, #d8dde5)", borderRadius: 8, padding: 8, background: "var(--surface)" }}>
+            <div style={{ height: 100, background: "var(--canvas)", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
+              {url ? <img src={url} alt={caption} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : <span className="subtle" style={{ fontSize: 12 }}>No photo</span>}
+            </div>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>{caption}</div>
+            {p?.takenAt && <div className="subtle" style={{ fontSize: 11 }}>Taken {fmtStamp(p.takenAt)}</div>}
+            {!readOnly && <PhotoButton label={upSlot === slot ? "Uploading…" : p ? "Replace" : "Add Photo"} disabled={!!upSlot} onFile={file => pick(slot, file)} />}
+          </div>;
+        })}
+      </div>
+    </div>}
+
+    {(row.result || row.history.length > 0) && <div>
+      <div style={{ fontWeight: 700, marginBottom: 6 }}>Recorded</div>
+      <table><thead><tr><th>Result</th><th>Date / Time</th><th>Validated By</th><th>Notes</th></tr></thead>
+        <tbody>{[{ result: row.result, recordedAt: row.at, byName: row.by, notes: row.notes, now: true }, ...row.history].map((h, i) =>
+          <tr key={i}><td><Result r={h.result} />{h.now && <span className="subtle" style={{ marginLeft: 6, fontSize: 12 }}>current</span>}</td>
+            <td className="mono subtle nowrap">{fmtStamp(h.recordedAt)}</td><td>{h.byName}</td><td className="subtle">{h.notes}</td></tr>)}</tbody></table>
+    </div>}
+  </Modal>;
+}
+
+function PhotoButton({ label, disabled, onFile }) {
+  const ref = useRef();
+  return <>
+    <button className="btn sm" style={{ marginTop: 6, width: "100%" }} disabled={disabled} onClick={() => ref.current?.click()}>{label}</button>
+    <input ref={ref} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { onFile(e.target.files[0]); e.target.value = ""; }} />
+  </>;
+}
+
+// Bring in what weiss.py recorded: pick its whole "Weiss Validation" folder (the
+// results and photos come together) or just data/results.json. A recording
+// already here isn't added twice, a new/reuse already set is left alone, and a
+// photo goes only into a slot that's still empty.
+function ImportModal({ data, rows, onClose, toast, fail, insertResult, setKind, savePhoto, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState(null);
+  const folderRef = useRef(), fileRef = useRef();
+  const run = async (files) => {
+    files = [...files];
+    const json = files.find(f => /(^|\/)results\.json$/i.test(f.webkitRelativePath || f.name));
+    if (!json) { toast("⚠ No results.json in what you picked — it's in the folder's data/ folder"); return; }
+    setBusy(true);
+    const out = { results: 0, dupes: 0, kinds: 0, photos: 0, skipped: [] };
+    try {
+      const got = parseResultsJson(await json.text());
+      const known = new Set(rows.map(r => r.station));
+      for (const r of got.results) {
+        if (!known.has(r.station)) { out.skipped.push(r.station); continue; }
+        if (data.results.some(x => sameRecording(x, r))) { out.dupes++; continue; }
+        await insertResult(r); out.results++;
+      }
+      for (const [station, kind] of Object.entries(got.kinds)) {
+        const st = data.stations.find(s => s.station === station);
+        if (st && !st.kind && kind !== (st.so.toUpperCase() === "REUSE" ? "REUSE" : st.so ? "NEW" : "")) { await setKind(st, kind); out.kinds++; }
+      }
+      for (const p of got.photos) {
+        if (!known.has(p.station) || rows.find(r => r.station === p.station)?.photos[p.slot]) continue;
+        const file = files.find(f => (f.webkitRelativePath || "").endsWith(p.file));
+        if (file) { await savePhoto(p.station, p.slot, file, p.takenAt); out.photos++; }
+      }
+    } catch (e) { fail(e); }
+    setBusy(false); setLog(out); onDone();
+  };
+  return <Modal title="Import from weiss.py" onClose={onClose} foot={<button className="btn" onClick={onClose}>{log ? "Done" : "Cancel"}</button>}>
+    <p style={{ marginTop: 0 }}>Brings in what <span className="mono">weiss.py</span> recorded in <b>Public\Claude\Weiss Validation</b>.</p>
+    <p className="subtle">Pick the whole <b>Weiss Validation</b> folder to bring the photos too, or just <span className="mono">data\results.json</span> for the results. Nothing is added twice.</p>
+    {!log && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <button className="btn primary" disabled={busy} onClick={() => folderRef.current?.click()}>{busy ? "Importing…" : "Pick the Folder…"}</button>
+      <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>Pick results.json…</button>
+      <input ref={folderRef} type="file" webkitdirectory="" directory="" multiple style={{ display: "none" }} onChange={e => run(e.target.files)} />
+      <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: "none" }} onChange={e => run(e.target.files)} />
+    </div>}
+    {log && <ul style={{ margin: 0 }}>
+      <li>{log.results} result{log.results === 1 ? "" : "s"} added{log.dupes ? `, ${log.dupes} already here` : ""}</li>
+      <li>{log.photos} photo{log.photos === 1 ? "" : "s"} added</li>
+      {log.kinds > 0 && <li>{log.kinds} new / reuse set</li>}
+      {log.skipped.length > 0 && <li style={{ color: "var(--neg)" }}>Not on the station list: {[...new Set(log.skipped)].join(", ")}</li>}
+    </ul>}
+  </Modal>;
+}

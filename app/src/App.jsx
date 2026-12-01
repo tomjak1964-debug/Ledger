@@ -20,6 +20,7 @@ import SystemRatesView from "./views/SystemRates.jsx";
 import QuotesView from "./views/Quotes.jsx";
 import SalesOrdersView from "./views/SalesOrders.jsx";
 import JobsView from "./views/Jobs.jsx";
+import WeissValidationView from "./views/WeissValidation.jsx";   // TEMPORARY (migration 046)
 import TasksView from "./views/Tasks.jsx";
 import TimeTrackingView from "./views/TimeTracking.jsx";
 import FieldView from "./views/Field.jsx";
@@ -72,6 +73,7 @@ const NAV = [
   {
     group: "Work", items: [
       { k: "jobs", label: "Jobs", icon: ICONS.job },
+      { k: "weiss", label: "Weiss Validation", icon: ICONS.check },   // TEMPORARY — Settings → Defaults hides it
       { k: "tasks", label: "Tasks", icon: ICONS.task },
       { k: "field", label: "Field", icon: ICONS.job },
       { k: "timeTracking", label: "Time Tracking", icon: ICONS.clock },
@@ -95,7 +97,8 @@ const NAV = [
 const TITLES = {
   dashboard: ["Dashboard", "Your quote-to-cash pipeline at a glance"], quotes: ["Quotes", "Build, send, and track quotes"],
   salesOrders: ["Sales Orders", "Confirmed orders awaiting invoicing"], invoices: ["Invoices", "Issued invoices and payments"],
-  jobs: ["Jobs", "Track progress and mark items ready to invoice"], tasks: ["Tasks", "Work waiting on you"],
+  jobs: ["Jobs", "Track progress and mark items ready to invoice"],
+  weiss: ["Weiss Validation", "PowerFlex 755 drives on the Weiss turntables / trunnions at GM"], tasks: ["Tasks", "Work waiting on you"],
   timeTracking: ["Time Tracking", "Log hours against a job"],
   field: ["Field", "Nearby jobs · log time, expenses, and progress"],
   receivables: ["Receivables", "What customers owe you, by age"], payables: ["Payables", "Vendor bills you owe"],
@@ -208,7 +211,10 @@ export default function App({ session }) {
   // active view is writable. Admins/owners see and write everything.
   const member = currentMember(db, session);
   const admin = isAdminRole(member?.role);
-  const canSee = (k) => { const a = NAV_AREA[k]; return a === null || canRead(member, a) || (k === "settings" && admin); };
+  const canSee = (k) => {
+    if (k === "weiss" && db.settings.weissValidation === false) return false;   // TEMPORARY page, switched off in Settings
+    const a = NAV_AREA[k]; return a === null || canRead(member, a) || (k === "settings" && admin);
+  };
   const activeView = canSee(view) ? view : "dashboard";
   const readOnly = !canWrite(member, NAV_AREA[activeView]);
 
@@ -270,6 +276,7 @@ export default function App({ session }) {
         {activeView === "quotes" && <QuotesView {...props} />}
         {activeView === "salesOrders" && <SalesOrdersView {...props} />}
         {activeView === "jobs" && <JobsView {...props} />}
+        {activeView === "weiss" && <WeissValidationView {...props} />}
         {activeView === "tasks" && <TasksView {...props} />}
         {activeView === "timeTracking" && <TimeTrackingView {...props} />}
         {activeView === "field" && <FieldView {...props} />}

@@ -91,6 +91,9 @@ export default function SettingsView({ db, actions, toast, session, readOnly, is
         </div>
         <Field label="Default Quote Notes"><textarea className="input" value={s.quoteNotes} onChange={e => set("quoteNotes", e.target.value)} /></Field>
         <Field label="Default Invoice Notes"><textarea className="input" value={s.invoiceNotes} onChange={e => set("invoiceNotes", e.target.value)} /></Field>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0 14px" }}>
+          <input type="checkbox" checked={s.weissValidation !== false} onChange={e => set("weissValidation", e.target.checked)} />
+          Show the Weiss Validation page under Work <span className="subtle">(temporary — the GM drive validation)</span></label>
         <button className="btn primary" disabled={readOnly} onClick={saveAll}><Ico d={ICONS.check} size={15} />Save Settings</button>
       </div>
     </div>

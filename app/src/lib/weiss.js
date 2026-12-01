@@ -32,7 +32,8 @@ export function fmtStamp(iso) {
 }
 
 // Every station with its latest result (and the ones before it), its photos
-// and whether it's ready for a report (PASS with all five photos).
+// and whether it's ready for a report: a pass once all five photos are in, a
+// fail straight away (its report gives the reason, with no photos).
 export function weissRows(stations, results, photos) {
   return [...stations].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.station.localeCompare(b.station)).map((st, i) => {
     const mine = results.filter(r => r.station === st.station)
@@ -46,7 +47,7 @@ export function weissRows(stations, results, photos) {
       result, at: cur?.recordedAt || "", by: cur?.byName || "", notes: cur?.notes || "",
       history: mine.slice(1), photos: ph, photoCount,
       missing: WEISS_PHOTOS.filter(([k]) => !ph[k]).map(([, c]) => c),
-      ready: result === "PASS" && photoCount === WEISS_PHOTOS.length,
+      ready: result === "PASS" ? photoCount === WEISS_PHOTOS.length : result === "FAIL",
     };
   });
 }

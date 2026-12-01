@@ -32,7 +32,8 @@ test("the latest recording is the result; earlier ones are kept; a report needs 
   assert.equal(r.ready, false);
   rows = weissRows(stations, results, [...photos, { station: "TD049M1B02", slot: "nameplate", path: "p/n" }]);
   assert.equal(rows.find(x => x.station === "TD049M1B02").ready, true);
-  assert.deepEqual(weissSummary(rows), { total: 4, pass: 1, fail: 1, done: 2, todo: 2, reports: 1 });
+  assert.deepEqual(weissSummary(rows), { total: 4, pass: 1, fail: 1, done: 2, todo: 2, reports: 2 });
+  assert.equal(rows.find(x => x.station === "TD010TTM1B02").ready, true);   // a fail's report needs no photos
 });
 
 test("a station by a unique leading part of its name", () => {
@@ -83,4 +84,15 @@ import { weissReportPdf } from "../src/lib/weissPdf.js";
 test("the report's file name is the unit, then the date it was validated as YYMMDD", () => {
   const row = { station: "TD049M2B02", so: "SO14154", wnaWdt: "WDT-GM1526-2", kind: "NEW", at: new Date(2026, 11, 1, 13, 28).toISOString(), by: "Tom Jakuszanek", notes: "" };
   assert.equal(weissReportPdf(row, {}).filename, "TD049M2B02 Validation Report - 261201.pdf");
+});
+
+test("a fail's report is one page, red FAIL, with the reason and no photos", async () => {
+  const row = { station: "TD070TTM1B02", so: "REUSE", wnaWdt: "WNA-GM2323-3", kind: "REUSE", result: "FAIL", at: new Date(2026, 11, 2, 9, 5).toISOString(), by: "Tom Jakuszanek", notes: "Fault F12 on enable" };
+  const { blob, filename } = weissReportPdf(row);
+  assert.equal(filename, "TD070TTM1B02 Validation Report - 261202.pdf");
+  const text = Buffer.from(await blob.arrayBuffer()).toString("latin1");
+  assert.equal((text.match(/\/Type \/Page\b/g) || []).length, 1);
+  assert.match(text, /Reason for fail/);
+  assert.match(text, /Fault F12 on enable/);
+  assert.match(text, /\(FAIL\)/);
 });

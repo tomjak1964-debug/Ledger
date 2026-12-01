@@ -971,7 +971,9 @@ Replace or a retry used to fail with a row-level security error (Rev 2.04). On t
 land without its answer getting back within the app's 30 s; the page then looks for it before calling it failed, and
 the file as sent goes up only after the photo's record is saved. With a pass and all five, **Validation Report** makes the 2-page PDF laid out as
 `weiss.py report` does (page 1 the station table, notes, overall panel and the signature line; page 2 the other four
-photos), saved as **"<unit> Validation Report - YYMMDD.pdf"** — the date it was validated (Rev 2.05). The list shows *x/30 done* with pass / fail / to go and a bar, sorts on every column, exports the Excel
+photos), saved as **"<unit> Validation Report - YYMMDD.pdf"** — the date it was validated (Rev 2.05). A **fail** needs a
+**Reason for fail** (the notes box, required when Fail is picked) and has its report straight away, no photos: one
+page with a red FAIL badge, the station table, the reason in a box and the signature line (Rev 2.06). The list shows *x/30 done* with pass / fail / to go and a bar, sorts on every column, exports the Excel
 checklist (`weiss.py checklist`'s columns) and prints the one-page landscape **Printable Checklist** (`weiss.py
 printable`, ticks pre-filled). **Import from weiss.py…** takes the NAS *Weiss Validation* folder (or just
 `data/results.json`): every recording incl. history, new / reuse, and photos into empty slots; nothing is added

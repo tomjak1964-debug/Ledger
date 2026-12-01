@@ -12,16 +12,16 @@ import { WEISS_PHOTOS, fmtStamp } from "./weiss.js";
 const NAVY = [31, 56, 100], GREEN = [30, 123, 52], RED = [192, 0, 0], GREY = [85, 85, 85], LINE = [153, 153, 153];
 const now = () => fmtStamp(new Date().toISOString());
 
-function header(doc, title, sub, W, M) {
+function header(doc, title, sub, W, M, result = "PASS") {
   doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(...NAVY);
   doc.text(title, M, M + 0.25);
   doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(...GREY);
   doc.text(sub, M, M + 0.47);
-  // PASS badge, right
+  // PASS (green) or FAIL (red) badge, right
   const bw = 1.25, bh = 0.46, bx = W - M - bw, by = M + 0.04;
-  doc.setFillColor(...GREEN); doc.roundedRect(bx, by, bw, bh, 0.06, 0.06, "F");
+  doc.setFillColor(...(result === "FAIL" ? RED : GREEN)); doc.roundedRect(bx, by, bw, bh, 0.06, 0.06, "F");
   doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setTextColor(255);
-  doc.text("PASS", bx + bw / 2, by + bh / 2 + 0.1, { align: "center", charSpace: 0.03 });
+  doc.text(result, bx + bw / 2, by + bh / 2 + 0.1, { align: "center", charSpace: 0.03 });
   doc.setDrawColor(...NAVY); doc.setLineWidth(0.04); doc.line(M, M + 0.6, W - M, M + 0.6);
   doc.setTextColor(17);
   return M + 0.76;
@@ -44,13 +44,16 @@ function figure(doc, img, caption, x, y, w, h) {
 }
 
 // row: a weissRows() row. images: { slot: { dataUrl, w, h, takenAt } }.
-export function weissReportPdf(row, images) {
+// A failed station's report is the one page, with the reason for the fail
+// where a pass has its overall panel photo, and no photos.
+export function weissReportPdf(row, images = {}) {
+  const failed = row.result === "FAIL";
   const doc = new jsPDF({ unit: "in", format: "letter" });
   const W = 8.5, H = 11, M = 0.5, CW = W - 2 * M;
   const cap = Object.fromEntries(WEISS_PHOTOS.map(([k, c]) => [k, c]));
 
   // ---- page 1
-  let y = header(doc, "PowerFlex 755 Drive Validation Report", "Weiss Turntable / Trunnion Indexer", W, M);
+  let y = header(doc, "PowerFlex 755 Drive Validation Report", "Weiss Turntable / Trunnion Indexer", W, M, failed ? "FAIL" : "PASS");
   const rows = [
     ["Station / Unit #", row.station], ["SO#", row.so || "—"], ["WNA / WDT", row.wnaWdt || "—"], ["New / Reuse", row.kind],
     ["Drive", "Allen-Bradley PowerFlex 755"], ["Validation method", "Drive Tools"],
@@ -62,6 +65,21 @@ export function weissReportPdf(row, images) {
     columnStyles: { 0: { cellWidth: CW * 0.42, fillColor: [232, 237, 245], fontStyle: "bold" } },
   });
   y = doc.lastAutoTable.finalY + 0.12;
+  const signY = H - M - 0.35;
+  if (failed) {
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...RED);
+    doc.text("Reason for fail", M, y + 0.22);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(17);
+    const lines = doc.splitTextToSize(row.notes || "—", CW - 0.3);
+    const bh = Math.min(signY - 0.75 - (y + 0.34), Math.max(1.2, 0.2 * lines.length + 0.3));
+    doc.setDrawColor(...RED); doc.setLineWidth(0.015); doc.setFillColor(255, 244, 244);
+    doc.rect(M, y + 0.34, CW, bh, "FD");
+    doc.text(lines, M + 0.15, y + 0.34 + 0.3);
+    signature(doc, row, M, CW, signY);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(119);
+    doc.text(`Generated ${now()}`, M, H - M + 0.15);
+    return finish(doc, row);
+  }
   if (row.notes) {
     doc.setFontSize(10); doc.setFont("helvetica", "bold");
     const lw = doc.getTextWidth("Notes: ");
@@ -72,15 +90,9 @@ export function weissReportPdf(row, images) {
     y += 0.17 * lines.length + 0.06;
   }
   // The overall photo takes what's left above the signature line (5.2 in at most).
-  const signY = H - M - 0.35;
   const ph = Math.min(5.2, signY - 0.75 - (y + 0.1));
   figure(doc, images.overall, cap.overall, M, y + 0.1, CW, ph);
-  doc.setDrawColor(51); doc.setLineWidth(0.01); doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(17);
-  const sw = (CW - 2 * 0.42) / 3;
-  ["Validated by: " + (row.by || ""), "Signature", "Date"].forEach((t, i) => {
-    const x = M + i * (sw + 0.42);
-    doc.line(x, signY, x + sw, signY); doc.text(t, x, signY + 0.17);
-  });
+  signature(doc, row, M, CW, signY);
 
   // ---- page 2
   doc.addPage();
@@ -91,7 +103,20 @@ export function weissReportPdf(row, images) {
   doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(119);
   doc.text(`Generated ${now()}`, M, H - M);
 
-  // "TD049M2B02 Validation Report - 261201": the unit and the date it was validated (YYMMDD).
+  return finish(doc, row);
+}
+
+function signature(doc, row, M, CW, signY) {
+  doc.setDrawColor(51); doc.setLineWidth(0.01); doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(17);
+  const sw = (CW - 2 * 0.42) / 3;
+  ["Validated by: " + (row.by || ""), "Signature", "Date"].forEach((t, i) => {
+    const x = M + i * (sw + 0.42);
+    doc.line(x, signY, x + sw, signY); doc.text(t, x, signY + 0.17);
+  });
+}
+
+// "TD049M2B02 Validation Report - 261201": the unit and the date it was validated (YYMMDD).
+function finish(doc, row) {
   const yymmdd = fmtStamp(row.at).slice(2, 10).replace(/-/g, "");
   const filename = `${row.station} Validation Report - ${yymmdd}.pdf`;
   doc.setProperties({ title: filename.replace(/\.pdf$/, "") });

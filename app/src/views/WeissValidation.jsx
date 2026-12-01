@@ -129,11 +129,12 @@ export default function WeissValidationView({ db, toast, readOnly, session }) {
 
   /* ---- documents ---- */
   const report = async (row) => {
-    if (!row.ready) { toast(row.result !== "PASS" ? `${row.station} isn't recorded as a pass — no report` : `Still needed: ${row.missing.join(", ")}`); return; }
+    if (!row.ready) { toast(!row.result ? `${row.station} has no result yet — no report` : `Still needed: ${row.missing.join(", ")}`); return; }
     setBusy(row.station);
     try {
       const images = {};
-      for (const [slot] of WEISS_PHOTOS) {
+      // A fail's report has no photos.
+      if (row.result === "PASS") for (const [slot] of WEISS_PHOTOS) {
         const p = row.photos[slot];
         const { data: file, error } = await supabase.storage.from("attachments").download(p.path);
         if (error) throw error;
@@ -206,7 +207,7 @@ export default function WeissValidationView({ db, toast, readOnly, session }) {
             <td className="subtle" style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.notes}>{r.notes}</td>
             <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
               {!readOnly && <button className="btn ghost icon" title="Record pass / fail" onClick={() => setOpen(r.station)}><Ico d={ICONS.check} size={16} /></button>}
-              <button className="btn ghost icon" title={r.ready ? "Validation report" : r.result === "PASS" ? `Report needs: ${r.missing.join(", ")}` : "Report — after a pass and its 5 photos"}
+              <button className="btn ghost icon" title={r.ready ? "Validation report" : r.result === "PASS" ? `Report needs: ${r.missing.join(", ")}` : "Report — once a result is recorded"}
                 disabled={!r.ready || busy === r.station} onClick={() => report(r)}><Ico d={ICONS.print} size={16} /></button>
             </td>
           </tr>)}</tbody></table>}
@@ -257,7 +258,7 @@ function StationModal({ row, org, readOnly, busy, onClose, onRecord, onPhoto, on
 
   return <Modal wide title={row.station} onClose={onClose}
     foot={<><button className="btn" onClick={onClose}>Close</button>
-      <button className="btn primary" disabled={!row.ready || busy} onClick={onReport} title={row.ready ? "" : row.result === "PASS" ? "Still needed: " + row.missing.join(", ") : "After a pass and its 5 photos"}>
+      <button className="btn primary" disabled={!row.ready || busy} onClick={onReport} title={row.ready ? "" : row.result === "PASS" ? "Still needed: " + row.missing.join(", ") : "Once a result is recorded"}>
         <Ico d={ICONS.print} size={15} />{busy ? "Making the report…" : "Validation Report"}</button></>}>
     <div className="subtle" style={{ marginBottom: 12 }}>
       SO# <b className="mono">{row.so || "—"}</b> · <span className="mono">{row.wnaWdt || "—"}</span> · {row.kind === "TBD" ? "new / reuse not known yet" : row.kind === "NEW" ? "New" : "Reuse"}
@@ -278,8 +279,10 @@ function StationModal({ row, org, readOnly, busy, onClose, onRecord, onPhoto, on
             <option value="">{row.so ? `From SO# (${row.so.toUpperCase() === "REUSE" ? "Reuse" : "New"})` : "TBD"}</option><option value="NEW">New</option><option value="REUSE">Reuse</option>
           </select></Field>
       </div>
-      <Field label="Notes"><textarea className="input" rows={2} value={f.notes} onChange={e => set("notes", e.target.value)} placeholder="e.g. fault F12" /></Field>
-      <button className="btn primary" disabled={!f.result || saving} onClick={save}><Ico d={ICONS.check} size={15} />{saving ? "Saving…" : f.result ? `Record ${f.result === "PASS" ? "Pass" : "Fail"}` : "Pick Pass or Fail"}</button>
+      {f.result === "FAIL"
+        ? <Field label="Reason for fail" hint="Required — it's printed on the fail report"><textarea className="input" rows={3} autoFocus value={f.notes} onChange={e => set("notes", e.target.value)} placeholder="e.g. Fault F12 on enable; drive won't hold position" /></Field>
+        : <Field label="Notes"><textarea className="input" rows={2} value={f.notes} onChange={e => set("notes", e.target.value)} placeholder="Anything worth noting" /></Field>}
+      <button className="btn primary" disabled={!f.result || saving || (f.result === "FAIL" && !f.notes.trim())} onClick={save}><Ico d={ICONS.check} size={15} />{saving ? "Saving…" : f.result === "FAIL" && !f.notes.trim() ? "Give the reason for the fail" : f.result ? `Record ${f.result === "PASS" ? "Pass" : "Fail"}` : "Pick Pass or Fail"}</button>
     </div></div>}
 
     {row.result === "PASS" && <div ref={photosRef} style={{ marginBottom: 14, scrollMarginTop: 8 }}>
@@ -301,7 +304,7 @@ function StationModal({ row, org, readOnly, busy, onClose, onRecord, onPhoto, on
 
     {(row.result || row.history.length > 0) && <div>
       <div style={{ fontWeight: 700, marginBottom: 6 }}>Recorded</div>
-      <table><thead><tr><th>Result</th><th>Date / Time</th><th>Validated By</th><th>Notes</th></tr></thead>
+      <table><thead><tr><th>Result</th><th>Date / Time</th><th>Validated By</th><th>Notes / Reason</th></tr></thead>
         <tbody>{[{ result: row.result, recordedAt: row.at, byName: row.by, notes: row.notes, now: true }, ...row.history].map((h, i) =>
           <tr key={i}><td><Result r={h.result} />{h.now && <span className="subtle" style={{ marginLeft: 6, fontSize: 12 }}>current</span>}</td>
             <td className="mono subtle nowrap">{fmtStamp(h.recordedAt)}</td><td>{h.byName}</td><td className="subtle">{h.notes}</td></tr>)}</tbody></table>

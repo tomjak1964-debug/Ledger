@@ -78,3 +78,9 @@ test("the time a photo was taken, from its EXIF (either byte order); none when t
   assert.equal(exifTaken(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer), null);
   assert.equal(exifTaken(new Uint8Array([1, 2, 3, 4]).buffer), null);
 });
+
+import { weissReportPdf } from "../src/lib/weissPdf.js";
+test("the report's file name is the unit, then the date it was validated as YYMMDD", () => {
+  const row = { station: "TD049M2B02", so: "SO14154", wnaWdt: "WDT-GM1526-2", kind: "NEW", at: new Date(2026, 11, 1, 13, 28).toISOString(), by: "Tom Jakuszanek", notes: "" };
+  assert.equal(weissReportPdf(row, {}).filename, "TD049M2B02 Validation Report - 261201.pdf");
+});

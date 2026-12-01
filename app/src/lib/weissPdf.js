@@ -91,8 +91,9 @@ export function weissReportPdf(row, images) {
   doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(119);
   doc.text(`Generated ${now()}`, M, H - M);
 
-  const date = fmtStamp(row.at).slice(0, 10);
-  const filename = `${row.station} Validation Report ${date}.pdf`;
+  // "TD049M2B02 Validation Report - 261201": the unit and the date it was validated (YYMMDD).
+  const yymmdd = fmtStamp(row.at).slice(2, 10).replace(/-/g, "");
+  const filename = `${row.station} Validation Report - ${yymmdd}.pdf`;
   doc.setProperties({ title: filename.replace(/\.pdf$/, "") });
   return { blob: doc.output("blob"), filename };
 }

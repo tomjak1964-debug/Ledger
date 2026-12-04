@@ -3,6 +3,8 @@
 //  - weissReportPdf: the 2-page validation report of a passed station — page 1
 //    the station table, notes, the overall panel photo and the signature line;
 //    page 2 the panel tag, Weiss tag, HIM IP screen and motor nameplate, 2 × 2.
+//    Photos are optional: one not taken is marked "Not taken", and page 2 is
+//    left out when none of its four were taken.
 //  - weissChecklistPdf: the one-page landscape paper checklist, pre-filled with
 //    what's done, to carry on the floor.
 import { jsPDF } from "jspdf";
@@ -27,13 +29,17 @@ function header(doc, title, sub, W, M, result = "PASS") {
   return M + 0.76;
 }
 
-// A photo in a grey frame, kept whole (contain), its caption under it.
+// A photo in a grey frame, kept whole (contain), its caption under it; a
+// photo that wasn't taken leaves the frame reading "Not taken".
 function figure(doc, img, caption, x, y, w, h) {
   doc.setFillColor(244, 244, 244); doc.setDrawColor(...LINE); doc.setLineWidth(0.01);
   doc.rect(x, y, w, h, "FD");
   if (img?.dataUrl) {
     const r = Math.min(w / img.w, h / img.h), iw = img.w * r, ih = img.h * r;
     doc.addImage(img.dataUrl, "JPEG", x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+  } else {
+    doc.setFont("helvetica", "italic"); doc.setFontSize(12); doc.setTextColor(140);
+    doc.text("Not taken", x + w / 2, y + h / 2, { align: "center", baseline: "middle" });
   }
   doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(17);
   doc.text(caption, x, y + h + 0.17);
@@ -94,7 +100,13 @@ export function weissReportPdf(row, images = {}) {
   figure(doc, images.overall, cap.overall, M, y + 0.1, CW, ph);
   signature(doc, row, M, CW, signY);
 
-  // ---- page 2
+  // ---- page 2 (only when at least one of its photos was taken)
+  const page2 = ["panel_tag", "weiss_tag", "him_ip", "nameplate"];
+  if (!page2.some(k => images[k]?.dataUrl)) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(119);
+    doc.text(`Generated ${now()}`, M, H - M + 0.15);
+    return finish(doc, row);
+  }
   doc.addPage();
   y = header(doc, `${row.station} — Validation Photos`, `${row.kind} · ${row.wnaWdt || "—"} · validated ${fmtStamp(row.at)}`, W, M);
   const gw = (CW - 0.16) / 2, gh = 4.05, gap = 0.36;

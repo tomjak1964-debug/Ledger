@@ -1,0 +1,14 @@
+-- 2026-12-01 — Weiss Validation: a TD370M2B02 pass and its 5 photos had been saved under TD390M2B02
+-- (the Weiss tag reads WDT-GM2026-8, which is TD370M2B02). APPLIED BY HAND from the weiss-validation
+-- session on the NUC; recorded here after the fact (2026-12-04). Don't run it again — it's the record.
+-- Since Rev 2.07 the page does this itself: Edit on the result, change the unit, "move the photos too".
+-- Backup: NAS Weiss Validation/data/.
+--
+-- What was done:
+--   update weiss_results set station = 'TD370M2B02' where station = 'TD390M2B02';      -- the one pass
+--   update weiss_photos  set station = 'TD370M2B02',
+--          path = replace(path, '/weiss/TD390M2B02/', '/weiss/TD370M2B02/')
+--    where station = 'TD390M2B02';                                                      -- 5 rows
+--   and the storage files {org}/weiss/TD390M2B02/** moved to {org}/weiss/TD370M2B02/**
+--   (storage.objects name and the files on the NUC's disk).
+-- TD390M2B02 is back to not done.

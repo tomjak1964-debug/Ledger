@@ -3,7 +3,8 @@
 // there are, what each one's result is, which photos it has, and when it is
 // ready for its report. The page loads the rows; everything here is pure.
 
-// The five required photos, in report order: [slot, caption, short heading].
+// The five validation photos, in report order (any of them may be missing —
+// Tom doesn't always get every one; the report marks those "Not taken"): [slot, caption, short heading].
 export const WEISS_PHOTOS = [
   ["overall", "Overall Panel", "Overall Panel"],
   ["panel_tag", "Panel Tag", "Panel Tag"],
@@ -44,10 +45,10 @@ export function weissRows(stations, results, photos) {
     const result = cur?.result || "";
     return {
       n: i + 1, id: st.id, station: st.station, so: st.so || "", wnaWdt: st.wnaWdt || "", kind: kindOf(st), kindSet: st.kind || "",
-      result, at: cur?.recordedAt || "", by: cur?.byName || "", notes: cur?.notes || "",
+      result, current: cur, at: cur?.recordedAt || "", by: cur?.byName || "", notes: cur?.notes || "",
       history: mine.slice(1), photos: ph, photoCount,
       missing: WEISS_PHOTOS.filter(([k]) => !ph[k]).map(([, c]) => c),
-      ready: result === "PASS" ? photoCount === WEISS_PHOTOS.length : result === "FAIL",
+      ready: result === "PASS" || result === "FAIL",
     };
   });
 }
@@ -96,3 +97,13 @@ function localIso(s) {
 // The same recording already here? (Importing twice adds nothing.)
 export const sameRecording = (a, b) => a.station === b.station && a.result === b.result
   && Math.abs(new Date(a.recordedAt) - new Date(b.recordedAt)) < 60000;
+
+// Moving a station's photos to another station (a result saved on the wrong
+// unit): which ones go, and which can't because the other station already has
+// a photo in that slot (weiss_photos holds one per station and slot).
+export function photoMove(photos, from, to) {
+  const mine = photos.filter(p => p.station === from);
+  const taken = new Set(photos.filter(p => p.station === to).map(p => p.slot));
+  const caption = slot => WEISS_PHOTOS.find(([k]) => k === slot)?.[1] || slot;
+  return { moves: mine.filter(p => !taken.has(p.slot)), clashes: mine.filter(p => taken.has(p.slot)).map(p => caption(p.slot)) };
+}

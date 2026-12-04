@@ -1,0 +1,11 @@
+-- 2026-12-04 — Weiss Validation: SA029M1B02 had three PASS rows, because re-opening the station and
+-- recording Pass again added a row each time (fixed in Rev 2.07: a correction is now an Edit, and a
+-- new attempt is asked for on purpose). Deleted the 11:32 and 11:39 (local) rows; the 12:01 one stays.
+-- APPLIED BY HAND from the weiss-validation session; recorded here. Don't run it again.
+-- Backup of the station's rows: NAS Weiss Validation/data/ledger-weiss_results-SA029M1B02-2026-12-04-1209.csv
+--
+-- What was done (in one transaction, 2 rows expected):
+--   delete from weiss_results
+--    where station = 'SA029M1B02' and result = 'PASS'
+--      and to_char(recorded_at at time zone 'America/Detroit', 'HH24:MI') in ('11:32', '11:39');
+-- Photos are keyed by station, so they stayed with the remaining pass.

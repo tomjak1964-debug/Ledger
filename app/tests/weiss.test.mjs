@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kindOf, weissRows, weissSummary, findStation, parseResultsJson, sameRecording } from "../src/lib/weiss.js";
+import { kindOf, weissRows, weissSummary, findStation, parseResultsJson, sameRecording, photoMove } from "../src/lib/weiss.js";
 
 const stations = [
   { id: "1", station: "TD010TTM1B02", so: "REUSE", wnaWdt: "WNA-GM3023-8", kind: "", sort: 1 },
@@ -14,7 +14,7 @@ test("new / reuse comes from the SO# column, TBD when blank, and can be set", ()
   assert.equal(kindOf({ ...stations[3], kind: "reuse" }), "REUSE");
 });
 
-test("the latest recording is the result; earlier ones are kept; a report needs a pass and five photos", () => {
+test("the latest recording is the result; earlier ones are kept; a report needs only a result, any number of photos", () => {
   const results = [
     { station: "TD049M1B02", result: "FAIL", recordedAt: "2026-12-01T14:00:00Z", byName: "Tom Jakuszanek", notes: "fault F12" },
     { station: "TD049M1B02", result: "PASS", recordedAt: "2026-12-01T16:00:00Z", byName: "Tom Jakuszanek", notes: "" },
@@ -29,9 +29,12 @@ test("the latest recording is the result; earlier ones are kept; a report needs 
   assert.equal(r.history[0].notes, "fault F12");
   assert.equal(r.photoCount, 4);
   assert.deepEqual(r.missing, ["Motor Nameplate"]);
-  assert.equal(r.ready, false);
+  assert.equal(r.ready, true);                              // four photos are enough
+  assert.equal(r.current.result, "PASS");
+  assert.equal(weissRows(stations, results, []).find(x => x.station === "TD049M1B02").ready, true);   // and none
+  assert.equal(weissRows(stations, results, []).find(x => x.station === "TD049M2B02").ready, false);  // no result, no report
   rows = weissRows(stations, results, [...photos, { station: "TD049M1B02", slot: "nameplate", path: "p/n" }]);
-  assert.equal(rows.find(x => x.station === "TD049M1B02").ready, true);
+  assert.equal(rows.find(x => x.station === "TD049M1B02").photoCount, 5);
   assert.deepEqual(weissSummary(rows), { total: 4, pass: 1, fail: 1, done: 2, todo: 2, reports: 2 });
   assert.equal(rows.find(x => x.station === "TD010TTM1B02").ready, true);   // a fail's report needs no photos
 });
@@ -95,4 +98,15 @@ test("a fail's report is one page, red FAIL, with the reason and no photos", asy
   assert.match(text, /Reason for fail/);
   assert.match(text, /Fault F12 on enable/);
   assert.match(text, /\(FAIL\)/);
+});
+
+test("moving photos to another station: a slot it already has can't take one", () => {
+  const photos = [
+    { station: "TD390M2B02", slot: "overall" }, { station: "TD390M2B02", slot: "nameplate" },
+    { station: "TD370M2B02", slot: "nameplate" }, { station: "TD049M1B02", slot: "overall" },
+  ];
+  const m = photoMove(photos, "TD390M2B02", "TD370M2B02");
+  assert.deepEqual(m.moves.map(p => p.slot), ["overall"]);
+  assert.deepEqual(m.clashes, ["Motor Nameplate"]);
+  assert.deepEqual(photoMove(photos, "TD390M2B02", "TD050TTM1B02").clashes, []);
 });

@@ -961,17 +961,24 @@ turntables / trunnions at GM, brought in from `~/src/weiss-validation` (`weiss.p
 stations of `stations.csv` are seeded by the migration (`weiss_stations`: station, SO#, WNA/WDT); New / Reuse comes
 from the SO# (REUSE → reuse, SO14154 → new, blank → **TBD**, which is TD050TTM1B02) unless set on the station.
 A station's dialog records **Pass / Fail** stamped with the date and time (now unless changed), *Validated by*
-(Tom Jakuszanek by default) and notes; recording again adds a row to `weiss_results`, so earlier results stay and
-are listed. On a pass it takes the **five photos** — overall panel, panel tag, Weiss validation tag, HIM IP screen,
+(Tom Jakuszanek by default) and notes. Once a station has a result the form is put away: each result on file has
+**Edit** (unit, result, date/time, validated by, notes) and **Delete**, and **Record a New Attempt** adds a row to
+`weiss_results` on purpose (a pass after a fail; a second pass asks first), so a re-record no longer adds a duplicate
+(Rev 2.07). Photos are keyed by station, not result: **moving** a result to another unit offers to take the station's
+photos and their files along (on by default when the old unit keeps no other result; refused if the new unit already
+has a photo in that slot) — files are copied under the new station, the rows repointed, the old files removed, since
+members can't rename in storage. **Deleting** a station's last result deletes its photos and files too; with other
+results left, the photos stay. On a pass it takes up to **five photos**, all optional — overall panel, panel tag, Weiss validation tag, HIM IP screen,
 motor nameplate — each made upright and at most 2000 px JPEG with the camera's *taken* time read from EXIF, stored in
 the `attachments` bucket under `{org}/weiss/{station}/` with the file as sent under `originals/` (`weiss_photos`, one
 per slot; a new upload replaces it). Each upload is a file of its own (`5_nameplate_<stamp>.jpg`) and the one it
 replaces is then deleted, because the storage policies let members add and delete files but not overwrite one — a
 Replace or a retry used to fail with a row-level security error (Rev 2.04). On the plant's slow connection a save can
 land without its answer getting back within the app's 30 s; the page then looks for it before calling it failed, and
-the file as sent goes up only after the photo's record is saved. With a pass and all five, **Validation Report** makes the 2-page PDF laid out as
+the file as sent goes up only after the photo's record is saved. With a pass and any number of photos (0–5; the list still shows *n/5*), **Validation Report** makes the 2-page PDF laid out as
 `weiss.py report` does (page 1 the station table, notes, overall panel and the signature line; page 2 the other four
-photos), saved as **"<unit> Validation Report - YYMMDD.pdf"** — the date it was validated (Rev 2.05). A **fail** needs a
+photos; one not taken is marked *Not taken*, and page 2 is left out when none of its four were taken — Rev 2.07),
+saved as **"<unit> Validation Report - YYMMDD.pdf"** — the date it was validated (Rev 2.05). A **fail** needs a
 **Reason for fail** (the notes box, required when Fail is picked) and has its report straight away, no photos: one
 page with a red FAIL badge, the station table, the reason in a box and the signature line (Rev 2.06). The list shows *x/30 done* with pass / fail / to go and a bar, sorts on every column, exports the Excel
 checklist (`weiss.py checklist`'s columns) and prints the one-page landscape **Printable Checklist** (`weiss.py

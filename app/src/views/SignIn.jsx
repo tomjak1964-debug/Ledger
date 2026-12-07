@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "../lib/supabaseClient.js";
+import { supabase, isAuthNetworkError, NETWORK_MSG } from "../lib/supabaseClient.js";
 import { Field, PasswordInput, BrandMark } from "../components/ui.jsx";
 
 // Sign-in only. Accounts are provisioned by an admin (Settings → Users), who
@@ -15,8 +15,16 @@ export default function SignIn() {
   const submit = async (e) => {
     e.preventDefault();
     setErr(null); setBusy(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setErr(error.message);
+    // A request the browser couldn't send at all (Safari: "Load failed") is
+    // usually the first one out of a phone or PWA waking from sleep, on a
+    // connection iOS already dropped: try once more after a short pause.
+    // Signing in twice is harmless.
+    let { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (isAuthNetworkError(error)) {
+      await new Promise(r => setTimeout(r, 800));
+      ({ error } = await supabase.auth.signInWithPassword({ email, password }));
+    }
+    if (error) setErr(isAuthNetworkError(error) ? NETWORK_MSG : error.message);
     // success → onAuthStateChange in main.jsx swaps in the app
     setBusy(false);
   };
@@ -27,7 +35,8 @@ export default function SignIn() {
     setErr(null); setBusy(true);
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + "/app" });
     setBusy(false);
-    if (error && !/not found|no user/i.test(error.message)) setErr(error.message);
+    // Not retried: a reset that did land would send a second email.
+    if (error && !/not found|no user/i.test(error.message)) setErr(isAuthNetworkError(error) ? NETWORK_MSG : error.message);
     else setSent(true);
   };
 

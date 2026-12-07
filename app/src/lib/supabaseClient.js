@@ -13,7 +13,7 @@ export const REST_TIMEOUT_MS = 30000;
 // The browser could not send the request at all — nothing came back, not even
 // an error status. Chrome says "Failed to fetch", Safari "Load failed",
 // Firefox "NetworkError when attempting to fetch resource".
-const isNetworkError = (e) => e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed/i.test(e?.message || "");
+export const isNetworkError = (e) => e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed/i.test(e?.message || "");
 
 // Every PostgREST call goes through here (createClient's global.fetch). Two
 // things a plain fetch does not do:
@@ -51,6 +51,12 @@ export async function ledgerFetch(input, init = {}) {
     return attempt();
   }
 }
+
+// What to show when the browser couldn't reach the server, instead of its
+// bare "Load failed" / "Failed to fetch". supabase-js auth hands these back as
+// an AuthRetryableFetchError with status 0 (or the browser's message).
+export const NETWORK_MSG = "Couldn't reach the server — check your connection and try again.";
+export const isAuthNetworkError = (err) => !!err && (err.name === "AuthRetryableFetchError" || err.status === 0 || isNetworkError(err));
 
 // When env vars are missing the app renders a setup notice instead of crashing.
 export const isConfigured = Boolean(url && key);

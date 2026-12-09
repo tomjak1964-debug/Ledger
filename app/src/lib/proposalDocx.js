@@ -153,26 +153,22 @@ async function controlsDocxBlob(p, db) {
   const bullet = (t, level = 0) => new Paragraph({ numbering: { reference: "scope", level }, spacing: { after: 40 }, children: [new TextRun(t)] });
   const numbered = (t, ref) => new Paragraph({ numbering: { reference: ref, level: 0 }, spacing: { after: 40 }, children: [new TextRun(t)] });
   const hrs = x => c.showHours && x.hours != null ? `(${x.hours} hr × ${money(x.rate)})` : "";
-  const infoRow = (k, v) => new TableRow({ children: [cell(k, 1600), cell(v, 2600)] });
 
   const children = [
-    ...(logo ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new ImageRun({ type: "png", data: logo, transformation: { width: 170, height: 112 } })] })] : []),
+    // Logo to salutation exactly as a Fixture Proposal's (proposalDocxBlob above).
+    ...(logo ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [new ImageRun({ type: "png", data: logo, transformation: { width: 170, height: 112 } })] })] : []),
     P(fmtDate(p.date)),
     ...[c.person?.name, c.customer?.name, ...(c.customer?.address || "").split("\n")].filter(Boolean).map(t => P(t, { after: 0 })),
-    new Paragraph({ spacing: { after: 120 } }),
-    new Table({ width: { size: 4200, type: WidthType.DXA }, columnWidths: [1600, 2600], borders: NO_BORDERS, rows: [
-      infoRow("Proposal:", p.number + (c.rev ? " " + c.rev : "")),
-      ...(p.jobNumber ? [infoRow("Reference:", p.jobNumber)] : []),
-      infoRow("Valid through:", fmtDate(c.terms.validThrough)),
-      ...(c.cfg.signer ? [infoRow("Prepared by:", c.cfg.signer)] : []),
-    ] }),
-    P("Re: " + c.reLine, { before: 160 }),
+    P("", { after: 60 }),
+    P("Proposal: " + p.number + (c.rev ? " " + c.rev : ""), { after: 0 }),
+    P("Re: " + c.reLine),
     P(c.salutation),
     P(`Thank you for the opportunity to provide a proposal for controls engineering services${c.hardware.length ? " and control hardware" : ""} for ${p.description || "this project"}${p.location ? ` at ${p.location}` : ""}.`),
-    ...(c.basis.length || c.content ? [H("Basis of Estimate"),
-      ...(c.basis.length ? [new Table({ width: { size: 8000, type: WidthType.DXA }, columnWidths: [2000, 6000], borders: NO_BORDERS,
-        rows: c.basis.map(([k, v]) => new TableRow({ children: [cell(k, 2000), cell(v, 6000)] })) })] : []),
-      ...(c.content ? [P("Priced for: " + c.content + ".", { before: 60 })] : [])] : []),
+    // One compact paragraph: the lineup's details run on, then what it was priced for.
+    ...(c.basis.length || c.content ? [H("Basis of Estimate"), new Paragraph({ spacing: { after: 120 }, children: [
+      new TextRun(c.basis.map(([k, v]) => `${k}: ${v}`).join("  ·  ")),
+      ...(c.content ? [new TextRun({ text: "Priced for: " + c.content + ".", break: c.basis.length ? 1 : 0 })] : []),
+    ] })] : []),
     H("Scope of Work"),
     P(`${s.company || "We"} will provide the following:`),
     ...c.scope.flatMap(sc => [new Paragraph({ spacing: { before: 80, after: 20 }, children: [new TextRun({ text: sc.label, bold: true })] }), ...sc.deliverables.map(d => bullet(d))]),

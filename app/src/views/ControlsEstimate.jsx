@@ -63,29 +63,22 @@ export function ControlsDocBody({ p, db }) {
   const pr = c.pricing;
   const hrs = (x) => c.showHours && x.hours != null ? `${x.hours} hr × ${money(x.rate)}` : null;
   return <div className="printable prop-doc">
-    <div style={{ textAlign: "center", marginBottom: 20 }}><img src="/tmj-logo.png" alt="TMJ Engineering" style={{ width: 170 }} /></div>
-    <div style={{ display: "flex", gap: 24, alignItems: "flex-start", marginBottom: 14 }}>
-      <div style={{ flex: 1 }}>
-        <p style={{ margin: "0 0 10px" }}>{fmtDate(p.date)}</p>
-        <p style={{ whiteSpace: "pre-line", margin: 0 }}>{[c.person?.name, c.customer?.name, c.customer?.address].filter(Boolean).join("\n")}</p>
-      </div>
-      <table className="mono" style={{ fontSize: 12, borderCollapse: "collapse" }}><tbody>
-        <tr><td className="subtle" style={{ paddingRight: 12 }}>Proposal</td><td>{p.number}{c.rev ? " " + c.rev : ""}</td></tr>
-        {p.jobNumber && <tr><td className="subtle" style={{ paddingRight: 12 }}>Reference</td><td>{p.jobNumber}</td></tr>}
-        <tr><td className="subtle" style={{ paddingRight: 12 }}>Valid through</td><td>{fmtDate(c.terms.validThrough)}</td></tr>
-        {c.cfg.signer && <tr><td className="subtle" style={{ paddingRight: 12 }}>Prepared by</td><td>{c.cfg.signer}</td></tr>}
-      </tbody></table>
-    </div>
-    <p className="mono" style={{ marginTop: 6 }}>Re: {c.reLine}</p>
+    {/* Logo to salutation laid out exactly as a Fixture Proposal's (Proposals.jsx ProposalDoc). */}
+    <div style={{ textAlign: "center", marginBottom: 26 }}><img src="/tmj-logo.png" alt="TMJ Engineering" style={{ width: 170 }} /></div>
+    <p>{fmtDate(p.date)}</p>
+    <p style={{ whiteSpace: "pre-line" }}>{[c.person?.name, c.customer?.name, c.customer?.address].filter(Boolean).join("\n")}</p>
+    <p className="mono" style={{ marginTop: 18 }}>Proposal: {p.number}{c.rev ? " " + c.rev : ""}<br />Re: {c.reLine}</p>
     <p>{c.salutation}</p>
     <p>Thank you for the opportunity to provide a proposal for controls engineering services{c.hardware.length ? " and control hardware" : ""} for {p.description || "this project"}{p.location ? ` at ${p.location}` : ""}.</p>
 
     {(c.basis.length > 0 || c.content) && <>
+      {/* One compact paragraph: the lineup's details run on, then what it was priced for. */}
       <h4 style={{ margin: "14px 0 4px" }}>Basis of Estimate</h4>
-      {c.basis.length > 0 && <table style={{ fontSize: 13, borderCollapse: "collapse", marginBottom: 6 }}><tbody>
-        {c.basis.map(([k, v]) => <tr key={k}><td className="subtle" style={{ paddingRight: 14, verticalAlign: "top", whiteSpace: "nowrap" }}>{k}</td><td>{v}</td></tr>)}
-      </tbody></table>}
-      {c.content && <p style={{ margin: "0 0 4px" }}>Priced for: {c.content}.</p>}
+      <p style={{ margin: 0 }}>
+        {c.basis.map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k}: {v}</span>)}
+        {c.basis.length > 0 && c.content && <br />}
+        {c.content && <>Priced for: {c.content}.</>}
+      </p>
     </>}
 
     <h4 style={{ margin: "14px 0 4px" }}>Scope of Work</h4>

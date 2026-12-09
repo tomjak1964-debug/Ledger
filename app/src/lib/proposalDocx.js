@@ -138,7 +138,8 @@ export const proposalFileStem = p =>
 
 /* ---------------- controls estimate ---------------- */
 
-const H = text => new Paragraph({ spacing: { before: 200, after: 60 }, children: [new TextRun({ text, bold: true })] });
+// keepNext: Word never leaves a heading as the last line on a page.
+const H = text => new Paragraph({ keepNext: true, spacing: { before: 200, after: 60 }, children: [new TextRun({ text, bold: true })] });
 const cell = (text, width, { right = false, bold = false } = {}) => new TableCell({ width: { size: width, type: WidthType.DXA }, borders: NO_BORDERS,
   children: [new Paragraph({ spacing: { after: 20 }, alignment: right ? AlignmentType.RIGHT : AlignmentType.LEFT, children: [new TextRun({ text, bold })] })] });
 const plainRow = (label, amount, { bold = false, sub = "" } = {}) => new TableRow({ children: [
@@ -170,9 +171,9 @@ async function controlsDocxBlob(p, db) {
       ...(c.content ? [new TextRun({ text: "Priced for: " + c.content + ".", break: c.basis.length ? 1 : 0 })] : []),
     ] })] : []),
     H("Scope of Work"),
-    P(`${s.company || "We"} will provide the following:`),
-    ...c.scope.flatMap(sc => [new Paragraph({ spacing: { before: 80, after: 20 }, children: [new TextRun({ text: sc.label, bold: true })] }), ...sc.deliverables.map(d => bullet(d))]),
-    ...(c.hardware.length ? [new Paragraph({ spacing: { before: 80, after: 20 }, children: [new TextRun({ text: "Hardware Supplied", bold: true })] }),
+    new Paragraph({ keepNext: true, spacing: { after: 120 }, children: [new TextRun(`${s.company || "We"} will provide the following:`)] }),
+    ...c.scope.flatMap(sc => [new Paragraph({ keepNext: true, spacing: { before: 80, after: 20 }, children: [new TextRun({ text: sc.label, bold: true })] }), ...sc.deliverables.map(d => bullet(d))]),
+    ...(c.hardware.length ? [new Paragraph({ keepNext: true, spacing: { before: 80, after: 20 }, children: [new TextRun({ text: "Hardware Supplied", bold: true })] }),
       ...c.hardware.map(h => bullet(`(${Number(h.qty) || 0}) ${h.desc}`))] : []),
     ...(c.assumptions.length ? [H("Assumptions and Clarifications"), ...c.assumptions.map(t => numbered(t, "assume"))] : []),
     ...(c.exclusions.length ? [H("Exclusions"), ...c.exclusions.map(t => numbered(t, "exclude"))] : []),
@@ -197,7 +198,7 @@ async function controlsDocxBlob(p, db) {
     P("I hope you find this offering favorable. If you have any questions, or require additional information, please feel free to contact me."),
     P("Regards,", { after: 480 }),
     P(c.cfg.signer || s.company || ""),
-    ...(c.acceptance ? [new Paragraph({ spacing: { before: 360, after: 80 }, children: [new TextRun({ text: "Acceptance", bold: true })] }),
+    ...(c.acceptance ? [new Paragraph({ keepNext: true, spacing: { before: 360, after: 80 }, children: [new TextRun({ text: "Acceptance", bold: true })] }),
       new Table({ width: { size: 8200, type: WidthType.DXA }, columnWidths: [4100, 4100], borders: NO_BORDERS, rows: [
         new TableRow({ children: [cell("Accepted by: ______________________________", 4100), cell("Title: ______________________________", 4100)] }),
         new TableRow({ children: [cell("Date: ______________________________", 4100), cell("Purchase Order No.: __________________", 4100)] }),

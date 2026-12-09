@@ -280,7 +280,7 @@ phone's share) is a proper letter (Rev 2.11): the document itself — not the fu
 ~2" of blank each side — laid out 600 px wide on a 6.5" line, 1" margins all round, text about 10.5 pt
 (`pagesToPdf(..., { width: 600, margin: 1, bare: true })`); the Word file has 1" margins all round too. A heading is never the last thing on a page (Rev 2.12): `pagesToPdf`'s
 `keepWithNext` ("h4, .keep-next" — section headings, the scope's lead-in line and each scope group's title) marks
-each from its top to the first line after it, and a page break that would fall in there moves up above the heading. Estimates saved before
+each from its top to the first line after it, and a page break that would fall in there moves up above the heading; the Word file sets *keep with next* on the same headings. Estimates saved before
 this keep working: a missing device count is zero, a `vision: true` tick still prices as one vision system.
 
 **Contacts and who gets what** (`lib/people.js`, migration 034). A customer or vendor no longer has a single

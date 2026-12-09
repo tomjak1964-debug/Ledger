@@ -216,7 +216,8 @@ async function controlsDocxBlob(p, db) {
       ] })),
     ] },
     sections: [{
-      properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1080, bottom: 1080, left: 1440, right: 1440 } } },
+      // A letter: 1" margins all round, as the PDF.
+      properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } } },
       footers: { default: docFooter(s) },
       children,
     }],

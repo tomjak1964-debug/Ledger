@@ -761,10 +761,15 @@ function ProposalDoc({ p, db, onClose, toast, onEdit, auto, onEmailed }) {
   // shrunk to fit a page; a system proposal runs on.
   const docRef = useRef();
   // Every page carries the company's address and "Page n of m" at its foot.
+  // A system proposal runs on as a letter: the document itself (not the
+  // full-width overlay around it, which left ~2" of blank each side) laid out
+  // 600 px wide on a 6.5" line, so 1" margins all round and its 13.5 px text
+  // prints at about 10.5 pt.
   const buildPdf = () => {
     const pages = [...docRef.current.querySelectorAll(".prop-page")];
-    return pagesToPdf(pages.length ? pages : [docRef.current],
-      { filename: proposalFileStem(p) + ".pdf", title: proposalFileStem(p), fit: pages.length > 0, footer: docFooter(s) });
+    const opts = { filename: proposalFileStem(p) + ".pdf", title: proposalFileStem(p), footer: docFooter(s) };
+    if (pages.length) return pagesToPdf(pages, { ...opts, fit: true });
+    return pagesToPdf([docRef.current.querySelector(".prop-doc") || docRef.current], { ...opts, fit: false, margin: 1, width: 600, bare: true });
   };
   const savePdf = async () => {
     setBusy(true);

@@ -275,7 +275,10 @@ the header's details run together and "Priced for: …" on the next line, no tab
 to the salutation a System Proposal is laid out exactly as a Fixture Proposal (date, address block, "Proposal: …
 / Re: …", salutation); it no longer shows Valid through, Prepared by or a separate Reference. The **Schedule** and the **Acceptance** block are each
 optional (Rev 2.10): *Include on the proposal* on the editor's Schedule card and *Include the Acceptance block* under
-the totals, stored as `specs.hideSchedule` / `specs.hideAcceptance` so proposals saved before keep both. Estimates saved before
+the totals, stored as `specs.hideSchedule` / `specs.hideAcceptance` so proposals saved before keep both. Its **PDF** (Save PDF, Print, the
+phone's share) is a proper letter (Rev 2.11): the document itself — not the full-width overlay around it, which had left
+~2" of blank each side — laid out 600 px wide on a 6.5" line, 1" margins all round, text about 10.5 pt
+(`pagesToPdf(..., { width: 600, margin: 1, bare: true })`); the Word file has 1" margins all round too. Estimates saved before
 this keep working: a missing device count is zero, a `vision: true` tick still prices as one vision system.
 
 **Contacts and who gets what** (`lib/people.js`, migration 034). A customer or vendor no longer has a single

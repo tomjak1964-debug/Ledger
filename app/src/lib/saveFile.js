@@ -23,7 +23,9 @@ export function saveBlob(blob, filename) {
 // footer: a line (the company's address) printed at the foot of every page
 // with "Page n of m" beside it; the page's own .doc-foot is left out of the
 // picture so it isn't there twice.
-export async function pagesToPdf(elements, { filename, title, fit = true, margin = 0.5, width, footer } = {}) {
+// bare: drop the element's own padding, shadow and frame in the copy, so the
+// page margin is the only margin (a letter laid out at `width` px).
+export async function pagesToPdf(elements, { filename, title, fit = true, margin = 0.5, width, footer, bare = false } = {}) {
   const [{ jsPDF }, html2canvas] = await Promise.all([import("jspdf"), import("html2canvas").then(m => m.default)]);
   const pdf = new jsPDF({ unit: "in", format: "letter" });
   const FOOT = footer != null ? 0.35 : 0;
@@ -35,6 +37,7 @@ export async function pagesToPdf(elements, { filename, title, fit = true, margin
       windowWidth: Math.max(1280, (width || 0) + 160),
       onclone: (_doc, copy) => {
         if (width) { copy.style.width = width + "px"; copy.style.maxWidth = "none"; }
+        if (bare) { copy.style.padding = "0"; copy.style.margin = "0"; copy.style.boxShadow = "none"; copy.style.borderRadius = "0"; }
         [copy, ...copy.querySelectorAll("*")].forEach(n => {
           const cs = _doc.defaultView.getComputedStyle(n);
           if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { n.style.overflow = "visible"; n.style.maxHeight = "none"; }

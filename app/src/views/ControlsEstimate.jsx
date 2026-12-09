@@ -83,13 +83,13 @@ export function ControlsDocBody({ p, db }) {
     </>}
 
     <h4 style={{ margin: "14px 0 4px" }}>Scope of Work</h4>
-    <p style={{ marginTop: 0 }}>{s.company || "We"} will provide the following:</p>
+    <p className="keep-next" style={{ marginTop: 0 }}>{s.company || "We"} will provide the following:</p>
     {c.scope.map(sc => <div key={sc.key} style={{ marginBottom: 6 }}>
-      <div style={{ fontWeight: 600 }}>{sc.label}</div>
+      <div className="keep-next" style={{ fontWeight: 600 }}>{sc.label}</div>
       <ul className="prop-bullets" style={{ marginTop: 2 }}>{sc.deliverables.map((d, i) => <li key={i}>{d}</li>)}</ul>
     </div>)}
     {c.hardware.length > 0 && <div style={{ marginBottom: 6 }}>
-      <div style={{ fontWeight: 600 }}>Hardware Supplied</div>
+      <div className="keep-next" style={{ fontWeight: 600 }}>Hardware Supplied</div>
       <ul className="prop-bullets" style={{ marginTop: 2 }}>{c.hardware.map((h, i) => <li key={i}>({Number(h.qty) || 0}) {h.desc}</li>)}</ul>
     </div>}
 
@@ -140,7 +140,7 @@ export function ControlsDocBody({ p, db }) {
     <p>{c.cfg.signer || s.company}</p>
 
     {c.acceptance && <div style={{ marginTop: 26, borderTop: "1px solid #999", paddingTop: 10 }}>
-      <div style={{ fontWeight: 600, marginBottom: 8 }}>Acceptance</div>
+      <div className="keep-next" style={{ fontWeight: 600, marginBottom: 8 }}>Acceptance</div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px 30px", fontSize: 13 }}>
         <div>Accepted by: ________________________________</div>
         <div>Title: ________________________________</div>

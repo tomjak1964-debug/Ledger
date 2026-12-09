@@ -769,7 +769,7 @@ function ProposalDoc({ p, db, onClose, toast, onEdit, auto, onEmailed }) {
     const pages = [...docRef.current.querySelectorAll(".prop-page")];
     const opts = { filename: proposalFileStem(p) + ".pdf", title: proposalFileStem(p), footer: docFooter(s) };
     if (pages.length) return pagesToPdf(pages, { ...opts, fit: true });
-    return pagesToPdf([docRef.current.querySelector(".prop-doc") || docRef.current], { ...opts, fit: false, margin: 1, width: 600, bare: true });
+    return pagesToPdf([docRef.current.querySelector(".prop-doc") || docRef.current], { ...opts, fit: false, margin: 1, width: 600, bare: true, keepWithNext: "h4, .keep-next" });
   };
   const savePdf = async () => {
     setBusy(true);

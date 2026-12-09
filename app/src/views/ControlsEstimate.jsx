@@ -44,7 +44,8 @@ export function buildControlsContent(p, db) {
   const basis = LINEUP_FIELDS.filter(([k]) => String(lineup[k] || "").trim() && !(k === "qty" && String(lineup[k]).trim() === "1"))
     .map(([k, label]) => [label, String(lineup[k]).trim()]);
   return { cfg, customer, person, custName, salutation, pricing, scope, hardware, phases, terms,
-    assumptions: s.assumptions || [], exclusions: s.exclusions || [], schedule: s.schedule || [],
+    assumptions: s.assumptions || [], exclusions: s.exclusions || [], schedule: s.hideSchedule ? [] : (s.schedule || []),
+    acceptance: !s.hideAcceptance,
     options: pricing.options, showHours: !!s.showHours, rev: revLabel(p),
     basis, content: contentSummary(s.drivers),
     reLine: [p.jobNumber, p.description].filter(Boolean).join(" – ") };
@@ -138,7 +139,7 @@ export function ControlsDocBody({ p, db }) {
     <p style={{ marginBottom: 30 }}>Regards,</p>
     <p>{c.cfg.signer || s.company}</p>
 
-    <div style={{ marginTop: 26, borderTop: "1px solid #999", paddingTop: 10 }}>
+    {c.acceptance && <div style={{ marginTop: 26, borderTop: "1px solid #999", paddingTop: 10 }}>
       <div style={{ fontWeight: 600, marginBottom: 8 }}>Acceptance</div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px 30px", fontSize: 13 }}>
         <div>Accepted by: ________________________________</div>
@@ -146,7 +147,7 @@ export function ControlsDocBody({ p, db }) {
         <div>Date: ________________________________</div>
         <div>Purchase Order No.: ____________________</div>
       </div>
-    </div>
+    </div>}
     <div className="doc-foot">{[s.companyAddress?.replace(/\n/g, ", "), s.companyPhone].filter(Boolean).join(" - ")}</div>
   </div>;
 }
@@ -351,7 +352,10 @@ export default function ControlsEstimateEditor({ p, db, cfg, customers, onCancel
       </div></div>
     </div>
 
+    {/* Both on unless unticked: stored as hide flags so proposals saved before keep them. */}
     <Lines title="Schedule" rows={sp.schedule}
+      extra={<label style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, fontWeight: 500, cursor: "pointer" }}>
+        <input type="checkbox" checked={!sp.hideSchedule} onChange={e => setSpec("hideSchedule", !e.target.checked)} />Include on the proposal</label>}
       cols={[{ key: "label", label: "Milestone" }, { key: "weeks", label: "Weeks from award", num: true, width: 160 }]}
       {...lineList("schedule")} addLabel="Add milestone"
       onAdd={() => setSpec("schedule", [...sp.schedule, { id: uid(), label: "", weeks: "" }])} />
@@ -389,6 +393,9 @@ export default function ControlsEstimateEditor({ p, db, cfg, customers, onCancel
         {pricing.options.length > 0 && <div className="cat-row subtle"><span>Options (separate)</span><span className="mono" style={{ marginLeft: "auto" }}>{money(pricing.optionsTotal)}</span></div>}
         <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
           <input type="checkbox" checked={!!sp.showHours} onChange={e => setSpec("showHours", e.target.checked)} />Show hours × rate on the document
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+          <input type="checkbox" checked={!sp.hideAcceptance} onChange={e => setSpec("hideAcceptance", !e.target.checked)} />Include the Acceptance block (signature, title, date, PO No.)
         </label>
       </div>
     </div>

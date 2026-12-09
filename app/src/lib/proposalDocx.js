@@ -197,11 +197,11 @@ async function controlsDocxBlob(p, db) {
     P("I hope you find this offering favorable. If you have any questions, or require additional information, please feel free to contact me."),
     P("Regards,", { after: 480 }),
     P(c.cfg.signer || s.company || ""),
-    new Paragraph({ spacing: { before: 360, after: 80 }, children: [new TextRun({ text: "Acceptance", bold: true })] }),
-    new Table({ width: { size: 8200, type: WidthType.DXA }, columnWidths: [4100, 4100], borders: NO_BORDERS, rows: [
-      new TableRow({ children: [cell("Accepted by: ______________________________", 4100), cell("Title: ______________________________", 4100)] }),
-      new TableRow({ children: [cell("Date: ______________________________", 4100), cell("Purchase Order No.: __________________", 4100)] }),
-    ] }),
+    ...(c.acceptance ? [new Paragraph({ spacing: { before: 360, after: 80 }, children: [new TextRun({ text: "Acceptance", bold: true })] }),
+      new Table({ width: { size: 8200, type: WidthType.DXA }, columnWidths: [4100, 4100], borders: NO_BORDERS, rows: [
+        new TableRow({ children: [cell("Accepted by: ______________________________", 4100), cell("Title: ______________________________", 4100)] }),
+        new TableRow({ children: [cell("Date: ______________________________", 4100), cell("Purchase Order No.: __________________", 4100)] }),
+      ] })] : []),
   ];
 
   const doc = new Document({

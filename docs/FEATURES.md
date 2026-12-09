@@ -273,7 +273,9 @@ and in the Word export as **Basis of Estimate**, with `contentSummary()` ("197 d
 cylinders · 1 robot…") under it, so the customer sees what the price was built on — one compact paragraph,
 the header's details run together and "Priced for: …" on the next line, no table or rules (Rev 2.09). From the logo
 to the salutation a System Proposal is laid out exactly as a Fixture Proposal (date, address block, "Proposal: …
-/ Re: …", salutation); it no longer shows Valid through, Prepared by or a separate Reference. Estimates saved before
+/ Re: …", salutation); it no longer shows Valid through, Prepared by or a separate Reference. The **Schedule** and the **Acceptance** block are each
+optional (Rev 2.10): *Include on the proposal* on the editor's Schedule card and *Include the Acceptance block* under
+the totals, stored as `specs.hideSchedule` / `specs.hideAcceptance` so proposals saved before keep both. Estimates saved before
 this keep working: a missing device count is zero, a `vision: true` tick still prices as one vision system.
 
 **Contacts and who gets what** (`lib/people.js`, migration 034). A customer or vendor no longer has a single

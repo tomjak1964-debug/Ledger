@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { uid, money, fmtDate, todayISO } from "../lib/helpers.js";
-import { paid, balance, round2, billBalance, applyAgainst } from "../calc/ledger.js";
+import { paid, balance, round2, billBalance, applyAgainst, lastPayMethod } from "../calc/ledger.js";
 import { Modal, Field, Ico, ICONS } from "./ui.jsx";
 import AccountSelect from "./AccountSelect.jsx";
 import { accountLabel, accountSettings } from "../calc/accounts.js";
@@ -15,13 +15,18 @@ import { accountLabel, accountSettings } from "../calc/accounts.js";
 //
 // There is no way back to the Record button after a payment lands, so the same
 // payment can't be applied twice.
+const METHODS = ["Check", "ACH / Wire", "Credit Card", "Cash", "Other"];
+
 export default function PaymentModal({ db, doc, onClose, onSave, onVoid, onDelete, onPrintCheck, onEmailDoc, isBill, nextCheckRef, isRefTaken, offerFor }) {
   const bal = isBill ? billBalance(doc) : balance(doc);
   const [amount, setAmount] = useState(round2(bal));
   const [discount, setDiscount] = useState(0);
   const [date, setDate] = useState(todayISO());
-  const [method, setMethod] = useState("Check");
-  const [ref, setRef] = useState(isBill && nextCheckRef ? nextCheckRef : "");
+  // A bill opens on the way its vendor was paid last time (Check if never paid).
+  const last = isBill && db ? lastPayMethod(db.bills, doc.vendorId) : "Check";
+  const startMethod = METHODS.includes(last) ? last : "Check";
+  const [method, setMethod] = useState(startMethod);
+  const [ref, setRef] = useState(isBill && nextCheckRef && startMethod === "Check" ? nextCheckRef : "");
   const [cashAccount, setCashAccount] = useState("");   // blank = the default cash account
   const [stage, setStage] = useState("entry");   // entry | check | done
   const [saved, setSaved] = useState(null);
@@ -126,7 +131,7 @@ export default function PaymentModal({ db, doc, onClose, onSave, onVoid, onDelet
         <input className="input mono" type="number" step="any" value={discount} onChange={e => takeDiscount(e.target.value)} /></Field>
       <Field label="Date"><input className="input" type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
       <Field label="Method"><select className="select" value={method} onChange={e => pickMethod(e.target.value)}>
-        {["Check", "ACH / Wire", "Credit Card", "Cash", "Other"].map(m => <option key={m}>{m}</option>)}
+        {METHODS.map(m => <option key={m}>{m}</option>)}
       </select></Field>
       <Field label={isCheck ? "Check #" : "Ref #"} hint={isCheck ? "Next unused check" : undefined}>
         <input className="input mono" value={ref} onChange={e => setRef(e.target.value)}

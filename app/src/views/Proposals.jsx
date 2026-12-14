@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 import { printPdf, isIOS } from "../lib/printSupport.js";
 import { createPortal } from "react-dom";
 import DocActions from "../components/DocActions.jsx";
@@ -174,8 +175,13 @@ export default function ProposalsView({ db, actions, toast, readOnly, editReques
   const customers = db.contacts.filter(c => c.type === "customer");
   const cfg = proposalConfig(db.settings, db.timeCategories);
 
+  // Won, lost and superseded proposals are closed: hidden unless "Show closed"
+  // is ticked or a search is typed.
+  const [showClosed, setShowClosed] = useShowClosed("proposals");
+  const isClosed = p => p.status === "won" || p.status === "lost" || p.status === "superseded";
+  const closedCount = db.proposals.filter(isClosed).length;
   const filtered = db.proposals.filter(p => {
-    const s = search.toLowerCase(); if (!s) return true;
+    const s = search.toLowerCase(); if (!s) return showClosed || !isClosed(p);
     return [p.number, p.jobNumber, p.description, nameOf(db, p.customerId), p.status, p.kind].join(" ").toLowerCase().includes(s);
   });
 
@@ -311,6 +317,7 @@ export default function ProposalsView({ db, actions, toast, readOnly, editReques
   return <div>
     <div className="toolbar">
       <div className="search"><Ico d={ICONS.search} size={15} /><input className="input" placeholder="Search proposals…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+      <ShowClosed on={showClosed} onChange={setShowClosed} count={closedCount} />
       {db.proposals.length > 0 && <button className={"btn" + (selecting ? " primary" : "")} style={{ marginLeft: "auto" }}
         onClick={() => selecting ? endSelect() : setSelecting(true)} title="Pick several proposals to email, save, mark or delete together">
         <Ico d={ICONS.check} size={15} />{selecting ? "Done Selecting" : "Select"}</button>}

@@ -28,5 +28,7 @@ export const EXPENSE_CATS = ["Materials", "Subcontractor", "Tools & Equipment", 
 
 // A pick list of customers or vendors: the active ones, plus the one already
 // chosen if it has since been marked inactive, so an older document still
-// shows who it's for.
-export const pickable = (list, keepId) => (list || []).filter(c => c.active !== false || (keepId && c.id === keepId));
+// shows who it's for. Sorted A–Z by name, so every customer / vendor drop-down
+// reads alphabetically (the first one is also the default on a new document).
+export const pickable = (list, keepId) => (list || []).filter(c => c.active !== false || (keepId && c.id === keepId))
+  .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base", numeric: true }));

@@ -4,6 +4,7 @@ import { money, fmtDate, todayISO, daysBetween, nameOf } from "../lib/helpers.js
 import { emailFor, ccChoices } from "../lib/people.js";
 import { lineTotals, balance, invoiceStatus, agingBuckets, round2 } from "../calc/ledger.js";
 import { useFilters } from "../components/useFilters.jsx";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui.jsx";
 import PaymentModal from "../components/PaymentModal.jsx";
 import { discountOffer } from "../lib/terms.js";
@@ -23,7 +24,7 @@ export default function ReceivablesView({ db, actions, toast, openDoc, readOnly 
   const [tab, setTab] = useState("open");
   const [receipt, setReceipt] = useState(false);
   const [remind, setRemind] = useState(null);
-  const [showPaid, setShowPaid] = useState(false);
+  const [showPaid, setShowPaid] = useShowClosed("receivables");
   const [applyTo, setApplyTo] = useState(null);   // { customerId, creditId?, focusInvoiceId? }
   const [creditNote, setCreditNote] = useState(null);   // the credit note being written or edited
   // Every invoice with a non-zero balance: positive balances are owed to us,

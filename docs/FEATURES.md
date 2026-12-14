@@ -504,12 +504,16 @@ settled — and goes to the vendor's A/P remittance contact. Checks are excluded
 their own printed stub.
 
 **Pay Bills references:** a pay run groups one payment document per vendor + method
-(`groupSel()` in `Payables.jsx`, shared by the dialog and the write). Check groups take
-consecutive numbers from the Starting Check #; each electronic group gets its own optional
-Reference # field, listed with its vendor, method and subtotal before you record. The reference
+(`groupSel()` in `Payables.jsx`, shared by the dialog and the write). Every row has a **Check # / Ref**
+box next to its Method (Rev 2.13), shared by the bills on the same check or remittance — typing on one
+fills its group. A check row left blank takes the next number from the Starting Check # (shown as the
+box's placeholder) and a typed one overrides it — a hand-written check, say; the run's check numbers are
+checked against the register and each other before anything is recorded. An electronic row's number is
+the optional confirmation / trace number. The reference
 prints on the remittance advice and identifies the payment in the register — without one,
 two electronic runs to the same vendor on the same day collapse into a single register row. **Methods:** each row starts on the method that vendor was paid by last (Check only for a vendor never
-paid); changing one row moves that vendor's other ticked rows that were on the same method; *Pay ticked by Check /
+paid) — `lastPayMethod()` in `calc/ledger.js`, which a bill's own Record Payment and the Payments page's vendor
+payment open on too (Rev 2.13); changing one row moves that vendor's other ticked rows that were on the same method; *Pay ticked by Check /
 ACH* sets them all; a vendor paid two ways in one run is flagged before recording, and a *This run:* line says how
 many checks will print. (A row left on the old Check default turned one of four ACH payments into check #4869 on
 2026-10-16 — `data-fixes/2026-10-16_barnum_check_4869_to_ach.sql`.)
@@ -870,7 +874,14 @@ one id or a list and either value; printing still calls it with the one it print
 document with a printed flag.
 
 **Show/hide settled documents:** Payables → Vendor Bills and Receivables → Customer Invoices each
-carry a "Show paid" tick with a count, and a Paid column giving the settlement date. Receivables
+carry a "Show paid" tick with a count, and a Paid column giving the settlement date. Since Rev 2.13 every
+list with closed documents has one (`components/ShowClosed.jsx`, hidden by default, the choice remembered per
+list in the browser): **Invoices** (Show paid — settled on the balance), **Sales Orders** (not open; a PO #
+typed shows them all), **Jobs**, **Quotes** (accepted or declined), **Proposals** (won, lost or superseded),
+**Purchase Orders** (closed, cancelled or billed); a search on Quotes, Proposals or Jobs finds closed ones too.
+**Invoice from Sales Order** narrows its pick list by customer (opening on the Invoices list's customer
+filter) and searches SO, job # and PO. **Every customer / vendor drop-down reads A–Z** — `pickable()` sorts by
+name, so a new document's default is the first alphabetically. Receivables
 judges settled on the balance rather than the status, so an unapplied credit — which reads as
 "paid" against its own negative total — stays in the open list. **Invoice numbers are editable**
 after issue (imports and typos happen); blanks and duplicates are refused in the editor and again

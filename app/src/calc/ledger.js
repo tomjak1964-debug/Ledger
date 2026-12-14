@@ -22,6 +22,18 @@ export function balance(doc) { return round2(lineTotals(doc.lineItems, doc.taxRa
 // items, and this used to be hand-rolled at every call site — which is exactly
 // how a discount would have been missed in one of them.
 export function billBalance(bill) { return round2((Number(bill.amount) || 0) - settled(bill)); }
+
+// How a vendor was paid last time — the method of the latest payment on any
+// of its bills (by date, then as recorded) — so a vendor paid by ACH starts on
+// ACH. "Check" for a vendor never paid. Every vendor-payment dialog opens on it.
+export function lastPayMethod(bills, vendorId, fallback = "Check") {
+  let best = null;
+  for (const b of bills || []) {
+    if (b.vendorId !== vendorId) continue;
+    for (const p of b.payments || []) if (p.method && (!best || (p.date || "") >= (best.date || ""))) best = p;
+  }
+  return best?.method || fallback;
+}
 export const round2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
 // How one payment (cash + any discount) sits against a document's open balance:

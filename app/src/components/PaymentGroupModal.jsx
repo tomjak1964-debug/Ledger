@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { money, fmtDate, todayISO, pickable } from "../lib/helpers.js";
-import { lineTotals, balance, paid, round2, billBalance, applyAgainst, applyOldestFirst } from "../calc/ledger.js";
+import { lineTotals, balance, paid, round2, billBalance, applyAgainst, applyOldestFirst, lastPayMethod } from "../calc/ledger.js";
 import { checkNumberTaken, normRef } from "../lib/checks.js";
 import { Modal, Field, Badge } from "./ui.jsx";
 import AccountSelect from "./AccountSelect.jsx";
@@ -33,7 +33,10 @@ export default function PaymentGroupModal({ db, kind = "invoice", preselectParty
   const parties = db.contacts.filter(c => c.type === L.partyType);
   const [partyId, setPartyId] = useState(group?.partyId || preselectPartyId || "");
   const [date, setDate] = useState(group?.date || todayISO());
-  const [method, setMethod] = useState(group?.method || "Check");
+  // A new vendor payment opens on the way that vendor was paid last time; an
+  // existing one keeps its own method.
+  const lastFor = id => { const m = isBill && id ? lastPayMethod(db.bills, id) : "Check"; return METHODS.includes(m) ? m : "Check"; };
+  const [method, setMethod] = useState(group?.method || lastFor(preselectPartyId));
   const [ref, setRef] = useState(group?.ref || "");
   const [cashAccount, setCashAccount] = useState(group?.cashAccount || "");
   const [saving, setSaving] = useState(false);
@@ -86,7 +89,7 @@ export default function PaymentGroupModal({ db, kind = "invoice", preselectParty
       : checkNumberTaken(db, ref, ownIds) ? `Check #${normRef(ref)} is already used by another check.` : ""
     : "";
 
-  const pickParty = (id) => { setPartyId(id); setAlloc({}); setReceived(""); };
+  const pickParty = (id) => { setPartyId(id); setAlloc({}); setReceived(""); if (!editing) setMethod(lastFor(id)); };
   const setLine = (d, patch) => setAlloc(prev => ({ ...prev, [d.id]: { ...eff(d), ...patch } }));
   const setAll = (checked) => setAlloc(Object.fromEntries(items.map(d => [d.id, { ...eff(d), checked }])));
 

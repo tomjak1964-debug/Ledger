@@ -6,6 +6,7 @@ import { emailFor, ccChoices } from "../lib/people.js";
 import { lineTotals, balance, invoiceStatus } from "../calc/ledger.js";
 import { AUTO_NUMBER } from "../lib/store.js";
 import { useFilters } from "../components/useFilters.jsx";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 import { Ico, ICONS, Badge, Empty, Field, Modal, SortTh, useTableSort, ActionMenu, MenuItem } from "../components/ui.jsx";
 import { isCreditMemo } from "../lib/credits.js";
 import PaymentModal from "../components/PaymentModal.jsx";
@@ -58,6 +59,8 @@ export default function InvoicesView({ db, actions, toast, openDoc, readOnly, ed
   }, [editRequest]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [email, setEmail] = useState(null);
   const [pickSO, setPickSO] = useState(false);   // choose an SO to invoice from
+  const [soCust, setSoCust] = useState("");      // its customer filter ("" = all)
+  const [soQ, setSoQ] = useState("");            // and its search
   const [invoiceSO, setInvoiceSO] = useState(null);
   const [unprintedOnly, setUnprintedOnly] = useState(false);
   // Select mode: tick invoices, then email, save, mark or delete them together.
@@ -95,7 +98,12 @@ export default function InvoicesView({ db, actions, toast, openDoc, readOnly, ed
   const copy = (inv) => setEdit(copyInvoiceDraft(db, inv));
 
   const unprintedCount = db.invoices.filter(i => !i.printed).length;
-  const base = db.invoices.slice().reverse().filter(i => (!unprintedOnly || !i.printed) && f.keep(i.date, i.customerId));
+  // Paid ones are hidden unless "Show paid" is ticked — settled judged on the
+  // balance, as Receivables does, so an unapplied credit stays in view.
+  const [showPaid, setShowPaid] = useShowClosed("invoices");
+  const isSettled = i => Math.abs(balance(i)) <= 0.005;
+  const paidCount = db.invoices.filter(i => isSettled(i) && f.keep(i.date, i.customerId)).length;
+  const base = db.invoices.slice().reverse().filter(i => (!unprintedOnly || !i.printed) && (showPaid || !isSettled(i)) && f.keep(i.date, i.customerId));
   const { sorted: rows, sort, onSort } = useTableSort(base, {
     number: i => i.number, customer: i => nameOf(db, i.customerId), date: i => i.date, due: i => i.dueDate,
     status: i => invoiceStatus(i), printed: i => (i.printed ? 1 : 0),
@@ -175,13 +183,13 @@ export default function InvoicesView({ db, actions, toast, openDoc, readOnly, ed
         onClick={() => selecting ? endSelect() : setSelecting(true)} title="Pick several invoices to email, save, mark or delete together">
         <Ico d={ICONS.check} size={15} />{selecting ? "Done Selecting" : "Select"}</button>}
       {!readOnly && <>
-        <button className="btn" style={db.invoices.length > 0 ? undefined : { marginLeft: "auto" }} onClick={() => setPickSO(true)} disabled={openSOs.length === 0}
+        <button className="btn" style={db.invoices.length > 0 ? undefined : { marginLeft: "auto" }} onClick={() => { setSoCust(f.partyId || ""); setSoQ(""); setPickSO(true); }} disabled={openSOs.length === 0}
           title={openSOs.length === 0 ? "No open sales orders" : "Bill selected lines from a sales order"}>
           <Ico d={ICONS.so} size={15} />Invoice from Sales Order</button>
         <button className="btn primary" onClick={startNew}><Ico d={ICONS.plus} size={15} />New Invoice</button>
       </>}
     </div>
-    {f.bar()}
+    {f.bar(<ShowClosed on={showPaid} onChange={setShowPaid} count={paidCount} label="Show paid" style={{ marginLeft: "auto" }} />)}
     {selecting && <div className="toolbar">
       <span style={{ fontWeight: 600 }}>{chosen.length ? plural(chosen.length) + " selected" : "Tick the invoices to work on"}</span>
       {chosen.length > 0 && <span className="subtle mono">{money(chosen.reduce((t, i) => t + lineTotals(i.lineItems, i.taxRate).total, 0))}</span>}
@@ -249,18 +257,33 @@ export default function InvoicesView({ db, actions, toast, openDoc, readOnly, ed
     {pickSO && <Modal title="Invoice from Sales Order" onClose={() => setPickSO(false)}
       foot={<button className="btn" onClick={() => setPickSO(false)}>Cancel</button>}>
       <p className="subtle" style={{ marginTop: 0 }}>Pick an open sales order, then choose which line items to bill. The PO carries over automatically.</p>
-      {openSOs.length === 0
-        ? <p className="subtle">No open sales orders.</p>
-        : openSOs.slice().reverse().map(so => {
+      {/* Narrow the list to one customer (it opens on the list's own customer filter) or search SO, job, PO. */}
+      <div className="toolbar" style={{ marginBottom: 8 }}>
+        <select className="select" style={{ maxWidth: 260 }} value={soCust} onChange={e => setSoCust(e.target.value)}>
+          <option value="">All customers</option>
+          {pickable(customers.filter(c => openSOs.some(s => s.customerId === c.id)), soCust).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input className="input" style={{ maxWidth: 240 }} value={soQ} onChange={e => setSoQ(e.target.value)} placeholder="Search SO, job #, PO…" />
+      </div>
+      {(() => {
+        const q = soQ.trim().toLowerCase();
+        const list = openSOs.filter(so => (!soCust || so.customerId === soCust)
+          && (!q || [so.number, so.jobNumber, so.description, so.poNumber, nameOf(db, so.customerId)].some(x => String(x || "").toLowerCase().includes(q))))
+          .slice().reverse();
+        if (!openSOs.length) return <p className="subtle">No open sales orders.</p>;
+        if (!list.length) return <p className="subtle">No open sales orders {soCust ? "for " + nameOf(db, soCust) : ""}{q ? ` matching “${soQ.trim()}”` : ""}.</p>;
+        return list.map(so => {
           const openLines = (so.lineItems || []).filter(li => !li.invoiced);
           return <div key={so.id} className="cat-row">
             <span className="doc-id">{so.number}</span>
-            <span>{nameOf(db, so.customerId)}</span>
+            {!soCust && <span>{nameOf(db, so.customerId)}</span>}
+            {so.jobNumber && <span className="mono subtle">{so.jobNumber}</span>}
             <span className="mono subtle">PO {so.poNumber || "—"}</span>
             <span className="mono subtle" style={{ marginLeft: "auto" }}>{money(lineTotals(openLines, so.taxRate).total)} open</span>
             <button className="btn sm primary" onClick={() => { setInvoiceSO(so); setPickSO(false); }}>Select</button>
           </div>;
-        })}
+        });
+      })()}
     </Modal>}
     {invoiceSO && <InvoiceFromSOModal so={invoiceSO} db={db} onClose={() => setInvoiceSO(null)}
       onGenerate={(ids, opts, print) => generateFromSO(invoiceSO, ids, opts, print)}

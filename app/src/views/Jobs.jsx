@@ -4,6 +4,7 @@ import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui
 import { jobNumberOf, jobDescriptionOf } from "../calc/jobs.js";
 import JobCostsModal from "../components/JobCostsModal.jsx";
 import { useFilters } from "../components/useFilters.jsx";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 
 // A job = a Sales Order. Track progress by marking line items ready (work done).
 // Marking un-invoiced items ready raises a task for an invoicer to bill them.
@@ -12,7 +13,7 @@ export default function JobsView({ db, actions, toast, readOnly }) {
   const [open, setOpen] = useState(() => new Set());   // expanded SO ids
   const toggle = id => setOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const [costsFor, setCostsFor] = useState(null);   // SO whose job costs are open
-  const [showClosed, setShowClosed] = useState(false);
+  const [showClosed, setShowClosed] = useShowClosed("jobs");
   const closedCount = db.salesOrders.filter(s => s.status !== "open").length;
   // The customer and date filter every list has; the search box finds a job by
   // SO #, job #, description, customer or PO — closed jobs too, so every job on

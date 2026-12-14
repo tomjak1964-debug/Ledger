@@ -2,11 +2,12 @@ import RecurringPanel from "../components/RecurringPanel.jsx";
 import { useState, useEffect } from "react";
 import { uid, money, fmtDate, todayISO, addDays, nameOf, sum, pickable } from "../lib/helpers.js";
 import { remitVendor, ccChoices } from "../lib/people.js";
-import { paid, billStatus, agingBuckets, round2, billBalance, applyAgainst } from "../calc/ledger.js";
+import { paid, billStatus, agingBuckets, round2, billBalance, applyAgainst, lastPayMethod } from "../calc/ledger.js";
 import { checksPdf } from "../lib/checkPrint.js";
 import { remittancesPdf } from "../lib/remittance.js";
 import { nextCheckNumber, checkNumberTaken, remitEmail } from "../lib/checks.js";
 import { useFilters } from "../components/useFilters.jsx";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 import { dueDateFor, termsLabelFor, discountOffer } from "../lib/terms.js";
 import { Ico, ICONS, Badge, Empty, Modal, Field, SortTh, useTableSort, AutoTextarea, ActionMenu, MenuItem } from "../components/ui.jsx";
 import PaymentModal from "../components/PaymentModal.jsx";
@@ -52,7 +53,7 @@ export default function PayablesView({ db, actions, toast, readOnly, go, editReq
   const [emailRemit, setEmailRemit] = useState(null); // {bill, payment}
   const [viewRemit, setViewRemit] = useState(null);   // remittance args on screen
   const [payRun, setPayRun] = useState(false);
-  const [showPaid, setShowPaid] = useState(false);
+  const [showPaid, setShowPaid] = useShowClosed("bills");
   const remitArgs = (bill, p) => ({
     payment: p, vendor: remitVendor(db, db.contacts.find(c => c.id === bill.vendorId)),
     lines: [{ ref: bill.ref || bill.number, date: bill.date, desc: bill.notes, amount: p.amount }],
@@ -261,16 +262,16 @@ function PayBillsModal({ db, actions, toast, onClose }) {
   // Each row starts on the way that vendor was paid last time — a vendor paid
   // by ACH stays ACH — and on Check only for a vendor never paid before.
   const PAY_METHODS = ["Check", "ACH / Wire", "Credit Card", "Other"];
-  const lastMethod = (vendorId) => db.bills.filter(b => b.vendorId === vendorId)
-    .flatMap(b => b.payments || []).filter(p => PAY_METHODS.includes(p.method))
-    .sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0]?.method || "Check";
+  const lastMethod = (vendorId) => { const m = lastPayMethod(db.bills, vendorId); return PAY_METHODS.includes(m) ? m : "Check"; };
   const [rows, setRows] = useState(() => openBills.map(b => ({
     bill: b, sel: false, amount: round2(billBalance(b)), discount: 0, method: lastMethod(b.vendorId),
   })));
-  // Confirmation / trace numbers for the electronic groups, keyed the same way
-  // the groups are. Kept across selection changes so re-ticking a row doesn't
-  // lose a number already typed.
-  const [eRefs, setERefs] = useState({});
+  // The check number or reference typed on a row, keyed by its group (vendor +
+  // method — the bills that go on one check or one remittance share it). Kept
+  // across selection changes so re-ticking a row doesn't lose a number typed.
+  // A check group left blank takes the next number from Starting Check #.
+  const [refs, setRefs] = useState({});
+  const keyOf = r => r.bill.vendorId + "|" + r.method;
   const [emailRun, setEmailRun] = useState(null);   // a remittance group being emailed
   const upd = (i, patch) => setRows(rs => rs.map((r, x) => x === i ? { ...r, ...patch } : r));
   // Taking a term drops the cash by the discount: the bill still closes because
@@ -307,17 +308,32 @@ function PayBillsModal({ db, actions, toast, onClose }) {
   const groups = groupSel(sel);
   const eGroups = groups.filter(g => g.method !== "Check");
   const checkCount = new Set(sel.filter(r => r.method === "Check").map(r => r.bill.vendorId)).size;
+  // Every group's number: typed, or for a check the next off the stack (only
+  // the blank ones consume numbers).
+  const refFor = (() => {
+    let chk = parseInt(startChk, 10);
+    const out = {};
+    groups.forEach(g => {
+      const typed = (refs[g.key] || "").trim();
+      out[g.key] = typed || (g.method === "Check" ? (isNaN(chk) ? "" : String(chk++)) : "");
+    });
+    return out;
+  })();
+  const autoChecks = groups.some(g => g.method === "Check" && !(refs[g.key] || "").trim());
   // A vendor being paid two ways in one run is almost always a row left on the
   // wrong method — say so before anything is recorded.
   const mixed = [...new Set(sel.map(r => r.bill.vendorId))].map(v => {
     const by = {}; sel.filter(r => r.bill.vendorId === v).forEach(r => { by[r.method] = (by[r.method] || 0) + 1; });
     return Object.keys(by).length > 1 ? `${nameOf(db, v)} is being paid ${Object.entries(by).map(([m, c]) => `${c} by ${m}`).join(" and ")}` : null;
   }).filter(Boolean);
-  // Every number this run will consume, checked against the register up front.
-  const runRefs = checkCount ? Array.from({ length: checkCount }, (_, i) => String((parseInt(startChk, 10) || 0) + i)) : [];
+  // Every check number this run will use, checked against the register (and
+  // each other) up front.
+  const runRefs = groups.filter(g => g.method === "Check").map(g => refFor[g.key]);
+  const dupes = runRefs.filter((r, i) => r && runRefs.indexOf(r) !== i);
   const chkErr = !checkCount ? ""
-    : !/^\d+$/.test(String(startChk).trim()) ? "Enter the number of the first check on the stack."
-      : runRefs.filter(r => checkNumberTaken(db, r)).map(r => "#" + r).join(", ");
+    : autoChecks && !/^\d+$/.test(String(startChk).trim()) ? "Enter the number of the first check on the stack, or a check # on each check row."
+      : dupes.length ? `Check #${dupes[0]} is on two checks in this run.`
+        : runRefs.filter(r => checkNumberTaken(db, r)).map(r => "#" + r).join(", ");
   // A bill can be part-paid — the rest stays open for a later run — but never
   // paid past what it owes.
   const overRows = sel.filter(r => applyAgainst(billBalance(r.bill), r.amount, r.discount).over);
@@ -327,14 +343,10 @@ function PayBillsModal({ db, actions, toast, onClose }) {
 
   const record = async () => {
     setBusy(true);
-    // Checks are numbered from Starting Check #; an electronic group carries the
-    // reference typed for it, so the payment can be traced back to the bank.
-    let chk = parseInt(startChk, 10);
-    groups.forEach(g => {
-      g.ref = g.method === "Check"
-        ? (isNaN(chk) ? "" : String(chk++))
-        : (eRefs[g.key] || "").trim();
-    });
+    // Each group carries the number on its row: a check's typed number or the
+    // next from Starting Check #, an electronic payment's confirmation /
+    // trace number, so the payment can be traced back to the bank.
+    groups.forEach(g => { g.ref = refFor[g.key]; });
     const entries = groups.flatMap(g => g.rows.map(r => ({
       parentType: "bill", parentId: r.bill.id,
       payment: { id: uid(), amount: Number(r.amount) || 0, discount: Number(r.discount) || 0, date, method: g.method, ref: g.ref, cashAccount },
@@ -419,7 +431,7 @@ function PayBillsModal({ db, actions, toast, onClose }) {
         {busy ? "Recording…" : `Record ${sel.length} Payment${sel.length === 1 ? "" : "s"} · ${money(total)}`}</button></>}>
     <div className="row">
       <Field label="Payment Date"><input className="input" type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
-      <Field label="Starting Check #" hint="Checks are numbered from here, one per vendor">
+      <Field label="Starting Check #" hint="Checks with no number typed on their row are numbered from here, one per vendor">
         <input className="input mono" value={startChk} onChange={e => setStartChk(e.target.value)} placeholder="1001"
           style={chkErr ? { borderColor: "var(--neg)" } : undefined} /></Field>
       <Field label="Pay From" hint={"Default: " + (accountLabel(db, accountSettings(db.settings).cash) || "Checking")}>
@@ -435,7 +447,7 @@ function PayBillsModal({ db, actions, toast, onClose }) {
       <button className="btn sm" style={{ marginLeft: "auto" }} disabled={rows.every(r => r.sel)} onClick={() => setAll(true)}>Select all</button>
       <button className="btn sm" disabled={!rows.some(r => r.sel)} onClick={() => setAll(false)}>Deselect all</button>
     </div>
-    <table><thead><tr><th></th><th>Vendor</th><th>Bill / Ref</th><th>Due</th><th className="num">Balance</th><th className="num">Discount</th><th className="num">Pay Amount</th><th className="num">Left open</th><th>Method</th></tr></thead>
+    <table><thead><tr><th></th><th>Vendor</th><th>Bill / Ref</th><th>Due</th><th className="num">Balance</th><th className="num">Discount</th><th className="num">Pay Amount</th><th className="num">Left open</th><th>Method</th><th>Check # / Ref</th></tr></thead>
       <tbody>{rows.map((r, i) => {
         const bal = billBalance(r.bill);
         const fit = applyAgainst(bal, r.amount, r.discount);
@@ -462,28 +474,18 @@ function PayBillsModal({ db, actions, toast, onClose }) {
           <td><select className="select" style={{ minWidth: 110 }} value={r.method} onChange={e => updMethod(i, e.target.value)}>
             {PAY_METHODS.map(m => <option key={m}>{m}</option>)}
           </select></td>
+          {/* Shared by the bills on the same check / remittance: typing here fills them all. */}
+          <td><input className="input mono" style={{ width: 130 }} value={refs[keyOf(r)] || ""}
+            placeholder={r.method === "Check" ? (r.sel && refFor[keyOf(r)] ? refFor[keyOf(r)] : "next #") : "Confirmation #"}
+            title={r.method === "Check" ? "Check number — blank takes the next from Starting Check #" : "The bank's confirmation or trace number — prints on the remittance"}
+            onChange={e => { const v = e.target.value; setRefs(p => ({ ...p, [keyOf(r)]: v })); if (!r.sel) upd(i, { sel: true }); }} /></td>
         </tr>;
       })}</tbody></table>
-    {eGroups.length > 0 && <>
-      <div className="divider"></div>
-      <div className="subtle" style={{ fontWeight: 600, marginBottom: 8 }}>
-        Electronic payments — reference #
-        <span style={{ fontWeight: 400 }}> · optional; the bank's confirmation or trace number. It prints on the remittance and identifies the payment in the register.</span>
-      </div>
-      <table><thead><tr><th>Vendor</th><th>Method</th><th className="num">Amount</th><th style={{ width: 220 }}>Reference #</th></tr></thead>
-        <tbody>{eGroups.map(g => <tr key={g.key}>
-          <td style={{ fontWeight: 600 }}>{nameOf(db, g.vendorId)}</td>
-          <td className="subtle">{g.method}</td>
-          <td className="num">{money(sum(g.rows, r => Number(r.amount) || 0))}</td>
-          <td><input className="input mono" value={eRefs[g.key] || ""} placeholder="e.g. E260910-01"
-            onChange={e => setERefs(p => ({ ...p, [g.key]: e.target.value }))} /></td>
-        </tr>)}</tbody></table>
-    </>}
     {mixed.length > 0 && <div style={{ margin: "10px 0 0", padding: "10px 12px", background: "var(--warn-wash)", borderRadius: 9 }}>
       <b>Check the methods:</b> {mixed.join("; ")}. If that's not intended, change the odd one out before recording.</div>}
     <div style={{ margin: "10px 0 0", fontWeight: 600 }}>This run: {checkCount > 0 ? `${checkCount} check${checkCount > 1 ? "s" : ""} to print (${runRefs.map(r => "#" + r).join(", ")})` : "no checks"}
       {eGroups.length > 0 ? ` · ${eGroups.length} electronic payment${eGroups.length > 1 ? "s" : ""} with a remittance` : ""}</div>
-    <p className="subtle" style={{ marginBottom: 0 }}>Multiple bills for the same vendor and method combine into one check or one remittance, with every bill listed on the stub.</p>
+    <p className="subtle" style={{ marginBottom: 0 }}>Multiple bills for the same vendor and method combine into one check or one remittance, with every bill listed on the stub — and share one Check # / Ref. An electronic payment's reference is optional; it prints on the remittance and identifies the payment in the register.</p>
   </Modal>;
 }
 

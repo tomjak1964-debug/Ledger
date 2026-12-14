@@ -3,6 +3,7 @@ import { uid, money, fmtDate, todayISO, nameOf, pickable } from "../lib/helpers.
 import { lineTotals } from "../calc/ledger.js";
 import { AUTO_NUMBER } from "../lib/store.js";
 import { useFilters } from "../components/useFilters.jsx";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 import { Ico, ICONS, Badge, Empty, Field, SortTh, useTableSort } from "../components/ui.jsx";
 import LineItemsEditor from "../components/LineItemsEditor.jsx";
 import Attachments from "../components/Attachments.jsx";
@@ -31,7 +32,11 @@ export default function SalesOrdersView({ db, actions, toast, openDoc, readOnly,
   // see them together, with what the PO comes to and what's left to bill on it.
   const [poQ, setPoQ] = useState("");
   const poMatch = s => !poQ.trim() || (s.poNumber || "").toLowerCase().includes(poQ.trim().toLowerCase());
-  const { sorted: soRows, sort, onSort } = useTableSort(db.salesOrders.filter(s => f.keep(s.date, s.customerId) && poMatch(s)).reverse(), {
+  // Invoiced / closed orders are hidden unless "Show closed" is ticked — or a
+  // PO # is typed, so every job on one customer PO shows, billed or not.
+  const [showClosed, setShowClosed] = useShowClosed("salesOrders");
+  const closedCount = db.salesOrders.filter(s => s.status !== "open" && f.keep(s.date, s.customerId)).length;
+  const { sorted: soRows, sort, onSort } = useTableSort(db.salesOrders.filter(s => (showClosed || poQ.trim() || s.status === "open") && f.keep(s.date, s.customerId) && poMatch(s)).reverse(), {
     number: s => s.number, customer: s => nameOf(db, s.customerId), po: s => s.poNumber || "",
     quote: s => db.quotes.find(q => q.id === s.quoteId)?.number || "", date: s => s.date, status: s => s.status,
     total: s => lineTotals(s.lineItems, s.taxRate).total,
@@ -66,7 +71,7 @@ export default function SalesOrdersView({ db, actions, toast, openDoc, readOnly,
     {!readOnly && <div className="toolbar">
       <button className="btn primary" style={{ marginLeft: "auto" }} onClick={() => setEdit(blankSO())}><Ico d={ICONS.plus} size={15} />New Sales Order</button>
     </div>}
-    {f.bar()}
+    {f.bar(<ShowClosed on={showClosed} onChange={setShowClosed} count={closedCount} style={{ marginLeft: "auto" }} />)}
     <div className="toolbar" style={{ marginTop: -4 }}>
       <input className="input mono" style={{ maxWidth: 220 }} value={poQ} onChange={e => setPoQ(e.target.value)} placeholder="Filter by PO #" />
       {poQ.trim() && <span className="subtle">{soRows.length} sales order{soRows.length === 1 ? "" : "s"} on PO “{poQ.trim()}” ·

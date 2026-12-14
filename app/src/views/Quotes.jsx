@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { uid, money, fmtDate, todayISO, addDays, nameOf, pickable } from "../lib/helpers.js";
 import { lineTotals } from "../calc/ledger.js";
 import { useFilters } from "../components/useFilters.jsx";
+import { useShowClosed, ShowClosed } from "../components/ShowClosed.jsx";
 import { Ico, ICONS, Badge, Empty, Field, MenuItem, ActionMenu, SortTh, useTableSort } from "../components/ui.jsx";
 import LineItemsEditor from "../components/LineItemsEditor.jsx";
 import QuoteDoc from "../components/QuoteDoc.jsx";
@@ -20,9 +21,14 @@ export default function QuotesView({ db, actions, toast, readOnly, editRequest, 
   const [search, setSearch] = useState("");
   const customers = db.contacts.filter(c => c.type === "customer");
   const f = useFilters({ partyKind: "customer", contacts: db.contacts });
+  // Accepted (on a sales order) and declined quotes are closed: hidden unless
+  // "Show closed" is ticked or a search is typed.
+  const [showClosed, setShowClosed] = useShowClosed("quotes");
+  const isClosed = q => q.status === "accepted" || q.status === "declined";
+  const closedCount = db.quotes.filter(q => isClosed(q) && f.keep(q.date, q.customerId)).length;
   const filtered = db.quotes.filter(q => {
     if (!f.keep(q.date, q.customerId)) return false;
-    const s = search.toLowerCase(); if (!s) return true;
+    const s = search.toLowerCase(); if (!s) return showClosed || !isClosed(q);
     return [q.number, q.jobNumber, q.description, nameOf(db, q.customerId), q.status].join(" ").toLowerCase().includes(s);
   });
   const { sorted: qRows, sort, onSort } = useTableSort(filtered.slice().reverse(), {
@@ -85,7 +91,7 @@ export default function QuotesView({ db, actions, toast, readOnly, editRequest, 
       <div className="search"><Ico d={ICONS.search} size={15} /><input className="input" placeholder="Search quotes…" value={search} onChange={e => setSearch(e.target.value)} /></div>
       {!readOnly && <button className="btn primary" style={{ marginLeft: "auto" }} onClick={startNew}><Ico d={ICONS.plus} size={15} />New Quote</button>}
     </div>
-    {f.bar()}
+    {f.bar(<ShowClosed on={showClosed} onChange={setShowClosed} count={closedCount} style={{ marginLeft: "auto" }} />)}
     <div className="card">
       {db.quotes.length === 0
         ? <Empty icon={ICONS.quote} title="No quotes yet" msg="Build a quote with the dynamic line-item form. Accepted quotes convert straight into sales orders."

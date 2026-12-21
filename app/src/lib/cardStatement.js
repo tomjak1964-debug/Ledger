@@ -113,6 +113,15 @@ export function parseCardText(lines, { year } = {}) {
     // US-dollar figure is the charge, the foreign amount goes in the description.
     const fx = !/\d\.\d{2}\b/.test(ln) && DATED.test(ln) && norm(lines[i + 1]).match(FX);
     if (fx) { ln = `${ln} (${fx[1]} ${fx[2].trim()}) ${fx[3]}`; used.add(i + 1); }
+    // A dated line with no amount and its amount on the undated line under it:
+    // Citi prints a Costco membership renewal as "11/01 Costco Annual Membership
+    // Renewal 1-800-…" then "COSTCO *ANNUAL RENEWAL 800-… WA $130.00". Read as
+    // one charge (it was missed, leaving the statement $130 out of balance).
+    const below = !fx && !/\d\.\d{2}\b/.test(ln) && DATED.test(ln) && norm(lines[i + 1]).replace(MARGIN_CODE, "");
+    if (below && !DATED.test(below) && /\$[\d,]+\.\d{2}-?\)?$/.test(below) && !NOISE.test(below)
+      && !SECTION_CREDIT.test(below.replace(/\$.*$/, "")) && !SECTION_CHARGE.test(below.replace(/\$.*$/, ""))) {
+      ln = `${ln} ${below}`; used.add(i + 1);
+    }
     const m = splitRow(ln);
     if (!m) {
       // A heading: "Payments and Other Credits" turns what follows into credits,

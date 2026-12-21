@@ -809,7 +809,9 @@ with one or two dates and carries an amount — the **first** `$` amount after t
 a two-column page (Citi's page 3, the Costco rewards panel beside the transactions) comes out of the PDF with both
 columns on one row; without a `$` on the line, the last amount, as before; Chase's *Opening/Closing Date A - B*
 takes B as the closing date; a page's margin control number (Citi's `276700`) printed ahead of a row's date is
-dropped (`MARGIN_CODE`, spaced or run together — `27670003/19` cost March a $6.03 line, `276700 02/20`
+dropped; a dated line with no amount takes the amount from the undated line under it — Citi's Costco membership
+renewal, "11/01 Costco Annual Membership Renewal 1-800-…" over "COSTCO *ANNUAL RENEWAL … $130.00", was missed and
+left November 2026 $130 out (Rev 2.14) (`MARGIN_CODE`, spaced or run together — `27670003/19` cost March a $6.03 line, `276700 02/20`
 February's Netflix); a row with nothing between its dates and its amount takes its description from
 the text lines around it (Citi wraps a long merchant name — *POWERHOUSE GENERATOR* above, *01/27 01/28 $275.00*,
 *POWERHOUSEGENMI* below); a charge in another currency is a dated line with no amount and *300.00 CANADIAN

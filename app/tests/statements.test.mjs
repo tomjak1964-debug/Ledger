@@ -48,3 +48,20 @@ test("card statement: charges, a credit, a payment; the margin code before a dat
   assert.equal(st.previousBalance, 100);
   assert.equal(st.newBalance, 175);
 });
+
+test("card statement: a dated line with its amount on the line under it is one charge (Citi's membership renewal)", () => {
+  const st = parseCardText([
+    "Billing Period: 10/28/26-11/26/26", "Previous balance $50.00", "New balance $210.00",
+    "Payments, Credits and Adjustments", "11/22 AUTOPAY 000000000000000RAUTOPAY AUTO-PMT -$50.00",
+    "Standard Purchases",
+    "11/01 11/01 HARDWARE STORE 123 SOMEWHERE MI $30.00",
+    "11/01 Warehouse Annual Membership Renewal 1-800-555-0100",
+    "WAREHOUSE *ANNUAL RENEWAL 800-555-0100 WA $130.00",
+    "11/02 11/02 GAS STATION 9 SOMEWHERE MI $50.00",
+  ], { year: 2026 });
+  assert.deepEqual(st.lines.map(l => [l.date, l.kind, l.amount]),
+    [["2026-11-22", "payment", -50], ["2026-11-01", "charge", 30], ["2026-11-01", "charge", 130], ["2026-11-02", "charge", 50]]);
+  assert.match(st.lines[2].desc, /Annual Membership Renewal .*ANNUAL RENEWAL/);
+  const net = st.lines.reduce((t, l) => t + l.amount, 0);
+  assert.equal(st.previousBalance + net, st.newBalance);   // balances: nothing missed
+});

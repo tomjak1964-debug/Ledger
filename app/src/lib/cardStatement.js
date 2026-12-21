@@ -31,6 +31,32 @@ const money = s => {
 const PAYMENT = /\b(payment|autopay|auto-pay|thank you|pymt|online pmt|ach pmt)\b/i;
 export const kindOf = (desc, amount) => (amount < 0 ? (PAYMENT.test(desc) ? "payment" : "credit") : "charge");
 
+// What the books' lock stops a statement posting, before Post is pressed.
+// Business charges post on their own date (as expenses / bill payments) and
+// personal ones together on the closing date (owner draws), so a statement that
+// carries a few days from a locked month is blocked only by business charges
+// dated in it — or by a closing date that is itself locked.
+// → { lock, closingLocked, lines: [business lines on or before lock], total }
+export function lockedLines(st, lock) {
+  if (!lock || !st) return { lock: lock || "", closingLocked: false, lines: [], total: 0 };
+  const lines = (st.lines || []).filter(l => l.use === "business" && l.date && l.date <= lock)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const total = Math.round(lines.reduce((t, l) => t + (Number(l.amount) || 0), 0) * 100) / 100;
+  return { lock, closingLocked: !!(st.closingDate && st.closingDate <= lock), lines, total };
+}
+const md = d => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "");
+const usd = n => "$" + (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// The message when posting is refused, naming what's blocked and the two ways out.
+export function lockedMessage(st, lock) {
+  const L = lockedLines(st, lock);
+  const through = new Date(lock + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  if (L.closingLocked) return `The books are locked through ${through} and this statement closes ${md(st.closingDate)} — move the lock date back (Month-End Close, or Settings → Accounts) to post it.`;
+  if (!L.lines.length) return "";
+  const list = L.lines.map(l => `${md(l.date)} ${l.desc} ${usd(l.amount)}`).join("; ");
+  return `The books are locked through ${through}, and ${L.lines.length} charge${L.lines.length === 1 ? "" : "s"} marked Business ${L.lines.length === 1 ? "is" : "are"} dated on or before it (${usd(L.total)}): ${list}. `
+    + `Mark ${L.lines.length === 1 ? "it" : "them"} Personal if ${L.lines.length === 1 ? "it is" : "they are"} (personal charges post on the closing date), or move the lock date back to post ${L.lines.length === 1 ? "it" : "them"} into that month and lock again after.`;
+}
+
 // A transaction month later than the closing month belongs to the year before
 // (a Jan 20 statement listing Dec 28 charges).
 function fixYear(date, closing) {

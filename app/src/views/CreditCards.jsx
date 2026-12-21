@@ -4,7 +4,7 @@ import { round2, billBalance } from "../calc/ledger.js";
 import { vendorNamedIn } from "../calc/bankRecon.js";
 import { accountSettings, accountLabel } from "../calc/accounts.js";
 import { journal } from "../calc/gl.js";
-import { readCardFile, readCardPaste, parseCardStatement, learnedChoices, suggest, statementTotals } from "../lib/cardStatement.js";
+import { readCardFile, readCardPaste, parseCardStatement, learnedChoices, suggest, statementTotals, lockedLines } from "../lib/cardStatement.js";
 import AccountSelect from "../components/AccountSelect.jsx";
 import { Ico, ICONS, Empty, Modal, Field, SortTh, useTableSort } from "../components/ui.jsx";
 
@@ -196,6 +196,11 @@ function ImportStatement({ db, actions, toast, cardAccount, onClose }) {
   const check = st && st.previousBalance != null && st.newBalance != null
     ? round2(Number(st.previousBalance) + sum(st.lines, l => Number(l.amount)) - Number(st.newBalance)) : null;
   const sorted = st ? [...st.lines].sort((a, b) => a.date.localeCompare(b.date)) : [];
+  // The books' lock, checked as the charges are marked: business charges dated
+  // in a locked month are listed (and their rows flagged) before Post is pressed.
+  const locked = lockedLines(st, accountSettings(db.settings).lockDate);
+  const lockedIds = new Set(locked.lines.map(l => l.id));
+  const lockBlocks = locked.closingLocked || locked.lines.length > 0;
 
   const post = async () => {
     setBusy(true);
@@ -210,9 +215,10 @@ function ImportStatement({ db, actions, toast, cardAccount, onClose }) {
         Business <b className="mono">{money(t.business)}</b> · Personal <b className="mono">{money(t.personal)}</b>
         {t.undecided ? <span style={{ color: "var(--warn)" }}> · {t.undecided} to mark</span> : null}
         {t.noAccount ? <span style={{ color: "var(--warn)" }}> · {t.noAccount} need an account</span> : null}
-        {vendorIssues ? <span style={{ color: "var(--warn)" }}> · {vendorIssues} vendor line{vendorIssues > 1 ? "s" : ""} to finish</span> : null}</span>
+        {vendorIssues ? <span style={{ color: "var(--warn)" }}> · {vendorIssues} vendor line{vendorIssues > 1 ? "s" : ""} to finish</span> : null}
+        {lockBlocks ? <span style={{ color: "var(--neg)" }}> · blocked by the lock</span> : null}</span>
       <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn primary" disabled={busy || t.undecided > 0 || t.noAccount > 0 || vendorIssues > 0 || !st.closingDate} onClick={post}><Ico d={ICONS.check} size={15} />{busy ? "Posting…" : "Post Statement"}</button>
+      <button className="btn primary" disabled={busy || t.undecided > 0 || t.noAccount > 0 || vendorIssues > 0 || !st.closingDate || lockBlocks} onClick={post}><Ico d={ICONS.check} size={15} />{busy ? "Posting…" : "Post Statement"}</button>
     </>}>
     {!st ? <>
       <p className="subtle" style={{ marginTop: 0 }}>The card company's <b>.csv download</b> reads most reliably; a statement <b>PDF</b> works too, or paste the transaction rows.</p>
@@ -235,14 +241,24 @@ function ImportStatement({ db, actions, toast, cardAccount, onClose }) {
         <input type="checkbox" checked={carry} onChange={e => setCarry(e.target.checked)} style={{ marginTop: 3 }} />
         <span>This is the first {card?.name} statement in Ledger. Carry its previous balance of <b className="mono">{money(openingAmt)}</b> as owed when Ledger started
           (Dec 31, 2025 — against Retained Earnings), so the January payment clears it. Untick if that balance's charges are on an earlier statement you'll import.</span></label>}
+      {lockBlocks && <div style={{ margin: "0 0 10px", padding: "10px 12px", background: "var(--neg-wash)", borderRadius: 9 }}>
+        <b>The books are locked through {fmtDate(locked.lock)}.</b>{" "}
+        {locked.closingLocked
+          ? <>This statement closes {fmtDate(st.closingDate)}, inside the locked period — move the lock date back to post it.</>
+          : <>{locked.lines.length} charge{locked.lines.length === 1 ? "" : "s"} marked Business {locked.lines.length === 1 ? "is" : "are"} dated on or before it
+            ({money(locked.total)}) and would post into that month:
+            <ul style={{ margin: "6px 0" }}>{locked.lines.map(l => <li key={l.id}><span className="mono">{fmtDate(l.date)}</span> · {l.desc} · <span className="mono">{money(l.amount)}</span></li>)}</ul>
+            Mark {locked.lines.length === 1 ? "it" : "them"} <b>Personal</b> if {locked.lines.length === 1 ? "it is" : "they are"} — personal charges post on the closing date — or move the lock back
+            (Month-End Close, or Settings → Accounts), post, and lock again. Personal charges from that month don't need the lock moved.</>}
+      </div>}
       <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
         <button className="btn sm" onClick={() => setAllUndecided("personal")}>Mark the rest Personal</button>
         <button className="btn sm" onClick={() => setAllUndecided("business")}>Mark the rest Business</button>
         <span className="subtle" style={{ marginLeft: "auto", alignSelf: "center" }}>Merchants are remembered from earlier statements.</span>
       </div>
       <table className="li-table"><thead><tr><th style={{ width: 100 }}>Date</th><th>Description</th><th className="num" style={{ width: 110 }}>Amount</th><th style={{ width: 200 }}>Business / Personal</th><th style={{ minWidth: 240 }}>Vendor / expense account</th></tr></thead>
-        <tbody>{sorted.map(l => <tr key={l.id} style={l.kind === "payment" ? { opacity: 0.55 } : {}}>
-          <td className="subtle nowrap">{fmtDate(l.date)}</td>
+        <tbody>{sorted.map(l => <tr key={l.id} style={l.kind === "payment" ? { opacity: 0.55 } : lockedIds.has(l.id) ? { background: "var(--neg-wash)" } : {}}>
+          <td className="subtle nowrap" title={lockedIds.has(l.id) ? "In the locked period — mark Personal, or move the lock back to post it" : undefined}>{fmtDate(l.date)}{lockedIds.has(l.id) && " 🔒"}</td>
           <td>{l.desc}{l.kind === "credit" && <span className="subtle"> · credit</span>}</td>
           <td className="num mono">{money(l.amount)}</td>
           <td>{l.kind === "payment" ? <span className="subtle">Payment — reconciled on the bank side</span>

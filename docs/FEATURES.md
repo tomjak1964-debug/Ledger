@@ -811,7 +811,11 @@ columns on one row; without a `$` on the line, the last amount, as before; Chase
 takes B as the closing date; a page's margin control number (Citi's `276700`) printed ahead of a row's date is
 dropped; a dated line with no amount takes the amount from the undated line under it — Citi's Costco membership
 renewal, "11/01 Costco Annual Membership Renewal 1-800-…" over "COSTCO *ANNUAL RENEWAL … $130.00", was missed and
-left November 2026 $130 out (Rev 2.14) (`MARGIN_CODE`, spaced or run together — `27670003/19` cost March a $6.03 line, `276700 02/20`
+left November 2026 $130 out (Rev 2.14). **The books' lock on a statement** (Rev 2.15): business charges post on their own date and personal ones
+together on the closing date, so a statement that carries a few days from a locked month (Citi's November, 10/27–10/31)
+is blocked only by the **business** charges dated in it. The review lists them as they're marked — total, each date,
+merchant and amount, the rows flagged 🔒 — and holds Post until they're marked Personal or the lock is moved back
+(`lockedLines()` / `lockedMessage()` in `lib/cardStatement.js`; the same message if Post is refused) (`MARGIN_CODE`, spaced or run together — `27670003/19` cost March a $6.03 line, `276700 02/20`
 February's Netflix); a row with nothing between its dates and its amount takes its description from
 the text lines around it (Citi wraps a long merchant name — *POWERHOUSE GENERATOR* above, *01/27 01/28 $275.00*,
 *POWERHOUSEGENMI* below); a charge in another currency is a dated line with no amount and *300.00 CANADIAN

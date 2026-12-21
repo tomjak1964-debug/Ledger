@@ -15,6 +15,7 @@ import { dueDateFor } from "./terms.js";
 import { CREDIT_METHOD } from "./credits.js";
 import { uid, todayISO, addDays, pad4, money, sum } from "./helpers.js";
 import { planLoanStatement } from "./loanStatement.js";
+import { lockedMessage } from "./cardStatement.js";
 import { docFromTemplate, advance as advanceDate } from "../calc/recurring.js";
 import { defaultSettings, sampleData } from "./seed.js";
 import { proposalConfig, phaseAmount, billsOnPo } from "../calc/proposals.js";
@@ -1459,8 +1460,10 @@ export function useLedger(session, onError) {
         if (lines.some(l => l.use === "business" && !l.account && !l.vendorId)) throw new Error("Pick an expense account for every business charge.");
         if (lines.some(l => l.use === "business" && l.vendorId && !(Number(l.amount) > 0))) throw new Error("Only a charge can be paid to a vendor's bill — enter a credit as an expense.");
         const lock = acct.lockDate;
-        const dates = [...lines.filter(l => l.use === "business").map(l => l.date), st.closingDate, ...(opening ? [opening.date] : [])];
-        if (lock && dates.some(d => d && d <= lock)) throw new Error(`The books are locked through ${lock}. Move the lock date in Settings → Accounts to post this statement.`);
+        // Name the charges the lock blocks, not just that it does (lockedMessage).
+        const lockMsg = lock ? lockedMessage(st, lock) : "";
+        if (lockMsg) throw new Error(lockMsg);
+        if (lock && opening && opening.date <= lock) throw new Error(`The books are locked through ${lock}, and carrying the opening balance writes an entry on ${opening.date}. Move the lock date back to post this first statement.`);
 
         // Business charges → expenses paid from the card (a credit is a negative expense).
         const tag = `${card.name} statement ${st.closingDate}`;

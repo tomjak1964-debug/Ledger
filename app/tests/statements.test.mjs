@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseLoanText, loanCheck, planLoanStatement } from "../src/lib/loanStatement.js";
-import { parseCardText } from "../src/lib/cardStatement.js";
+import { parseCardText, lockedLines, lockedMessage } from "../src/lib/cardStatement.js";
 
 // A line of credit statement in PNC's layout, as pdf.js reads it. Made-up figures.
 const LOC = [
@@ -64,4 +64,24 @@ test("card statement: a dated line with its amount on the line under it is one c
   assert.match(st.lines[2].desc, /Annual Membership Renewal .*ANNUAL RENEWAL/);
   const net = st.lines.reduce((t, l) => t + l.amount, 0);
   assert.equal(st.previousBalance + net, st.newBalance);   // balances: nothing missed
+});
+
+test("the books' lock: only business charges dated in the locked month block a statement, and they're named", () => {
+  const st = { closingDate: "2026-11-26", lines: [
+    { id: "a", date: "2026-10-27", desc: "CAR WASH", amount: 25.99, kind: "charge", use: "business" },
+    { id: "b", date: "2026-10-29", desc: "HOCKEY TICKETS", amount: 122.04, kind: "charge", use: "personal" },
+    { id: "c", date: "2026-10-31", desc: "AMAZON", amount: 79.49, kind: "charge", use: "business" },
+    { id: "d", date: "2026-11-05", desc: "VERCEL", amount: 20, kind: "charge", use: "business" },
+    { id: "e", date: "2026-10-22", desc: "AUTOPAY", amount: -500, kind: "payment" },
+  ] };
+  const L = lockedLines(st, "2026-10-31");
+  assert.deepEqual(L.lines.map(l => l.id), ["a", "c"]);   // the personal one and the payment don't block
+  assert.equal(L.total, 105.48);
+  assert.equal(L.closingLocked, false);
+  const msg = lockedMessage(st, "2026-10-31");
+  assert.match(msg, /locked through Oct 31, 2026, and 2 charges marked Business/);
+  assert.match(msg, /10\/27 CAR WASH \$25\.99; 10\/31 AMAZON \$79\.49/);
+  assert.equal(lockedMessage(st, "2026-09-30"), "");                       // nothing in the locked period
+  assert.match(lockedMessage({ ...st, closingDate: "2026-10-27" }, "2026-10-31"), /closes 10\/27/);
+  assert.equal(lockedLines(st, "").lines.length, 0);                        // no lock, nothing blocked
 });

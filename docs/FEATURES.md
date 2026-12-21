@@ -694,6 +694,18 @@ every device, user and data fix — a data fix on a locked period moves the lock
 date. A new payment dated after the lock on an old document is fine. Clear All Data and a backup import are
 refused while anything is locked.
 
+**Banking & Credit Cards reports** (Reports → Banking & Credit Cards, `views/BankingReports.jsx`, `calc/banking.js`,
+Rev 2.16; the category was *Account Reconciliation*). **Bank Register** — a cash account (default Checking) like a
+checkbook: opening balance, each receipt / payment / expense / journal line with ref, payee, memo, running balance and the
+statement date it cleared on. **Outstanding Checks & Deposits** (as of a date) — not cleared on any statement reconciled up
+to the date, days old, and the balance the bank should show (book − deposits in transit + outstanding checks).
+**Reconciliation Summary** as before. **Credit Card Statements** — per posted statement: previous, charges, credits,
+payments, new balance, business / personal and *Ties Out* (previous + lines = new). **Credit Card Activity** — Detail:
+every charge and credit by date (payments left out), business or personal and where it posted; Summary: business by
+expense account (or vendor, for a charge that paid a bill) and personal by card. **Line of Credit Statements** — per
+statement: advances, payments, interest, fees, balance, with totals. Card / line pickers sit in the report; every column
+sorts and Excel exports the sorted rows.
+
 **Month-End Close** (System → Month-End Close, `views/MonthEndClose.jsx`, `calc/close.js`, gated by `settings`): one row
 per month since the first bank reconciliation — **Bank** (a finished reconciliation of the cash account whose statement
 ends in the month; one still open reads *In progress*), each **card** and **line of credit** (a posted statement closing

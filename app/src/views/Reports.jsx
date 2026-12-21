@@ -19,6 +19,7 @@ import { reconcileState } from "../calc/bankRecon.js";
 import FilterBar, { rangeLabel } from "../components/FilterBar.jsx";
 import { downloadCSV, ReportCard } from "../components/reportKit.jsx";
 import { SalesOrderReport, JobTrackingReport, ProposalsReport, JobCostingReport } from "./JobReports.jsx";
+import { BankRegisterReport, OutstandingReport, CardStatementsReport, CardActivityReport, LocStatementsReport } from "./BankingReports.jsx";
 
 
 /* ---------- the report catalog ----------
@@ -44,6 +45,11 @@ const REPORTS = {
   tb: { label: "Trial Balance", blurb: "Debits and credits by account as of the end of the range — the two columns agree. Dated after a year-end, the year's income shows in Retained Earnings.", party: null, asOf: true, Render: TrialBalanceReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
+  bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
+  outstanding: { label: "Outstanding Checks & Deposits", blurb: "As of a date: checks and payments not yet cleared and deposits in transit, how many days old each is, and the balance the bank should show.", party: null, asOf: true, Render: OutstandingReport },
+  cardStatements: { label: "Credit Card Statements", blurb: "Each posted card statement: previous balance, charges, credits, payments, new balance, the business / personal split, and whether it ties out.", party: null, Render: CardStatementsReport },
+  cardActivity: { label: "Credit Card Activity", blurb: "Every charge and credit on the cards, by date — business or personal and where it posted — or summed by expense account and vendor, with personal by card.", party: null, Render: CardActivityReport },
+  locStatements: { label: "Line of Credit Statements", blurb: "Each line of credit statement: advances drawn, payments, interest and fees, and the balance — what the line cost over the range.", party: null, Render: LocStatementsReport },
   reconSummary: { label: "Reconciliation Summary", blurb: "Every statement reconciled: its balance, what cleared, what was still outstanding, and the book balance.", party: null, Render: ReconciliationSummary },
   jobTracking: { label: "Job Tracking", blurb: "Every job: job #, PO, sales order, proposal, description, where it stands, and each billing milestone — not invoiced, ready to invoice, or invoiced.", party: "customer", Render: JobTrackingReport },
   proposals: { label: "Proposals", blurb: "Proposals still out — draft or submitted — with the job #, customer, description, type, date, status and total from the Proposals page.", party: "customer", Render: ProposalsReport },
@@ -60,7 +66,7 @@ const CATEGORIES = [
   { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement, cash-basis profit and loss, and cash in versus cash out.", reports: ["bs", "is", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
-  { key: "recon", label: "Account Reconciliation", icon: ICONS.check, blurb: "Bank statements against the register.", reports: ["reconSummary"] },
+  { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements"] },
   { key: "time", label: "Time/Expense Reports", icon: ICONS.clock, blurb: "Hours logged and business spending.", reports: ["expenses"] },
   { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every email sent from Ledger, to whom, and what was attached.", reports: ["emails"] },
 ];

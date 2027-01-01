@@ -328,6 +328,17 @@ function PayBillsModal({ db, actions, toast, onClose }) {
     });
     return out;
   })();
+  // One reference for everything ticked, typed once above the table instead of
+  // on each row. It fills every ticked group (vendor + method): the bills for
+  // one vendor share it, and one ACH confirmation can cover a batch to several
+  // vendors. Checks are one per vendor, so with checks to more than one vendor
+  // ticked, the numbers come from Starting Check # (or each row) instead.
+  const selGroupKeys = [...new Set(sel.map(keyOf))];
+  const selCheckVendors = new Set(sel.filter(r => r.method === "Check").map(r => r.bill.vendorId)).size;
+  const selMethod = sel.length && sel.every(r => r.method === sel[0].method) ? sel[0].method : "";
+  const bulkRefBlocked = selCheckVendors > 1 || (sel.length > 0 && !selMethod);
+  const bulkRef = (() => { const v = selGroupKeys.map(k => refs[k] || ""); return v.length && v.every(x => x === v[0]) ? v[0] : ""; })();
+  const setBulkRef = (v) => setRefs(p => ({ ...p, ...Object.fromEntries(selGroupKeys.map(k => [k, v])) }));
   const autoChecks = groups.some(g => g.method === "Check" && !(refs[g.key] || "").trim());
   // A vendor being paid two ways in one run is almost always a row left on the
   // wrong method — say so before anything is recorded.
@@ -448,14 +459,29 @@ function PayBillsModal({ db, actions, toast, onClose }) {
     </div>
     {err && <p className="subtle" style={{ margin: "0 0 8px", color: "var(--neg)" }}>{err}</p>}
     <div className="toolbar" style={{ marginBottom: 8 }}>
-      {sel.length > 0 && <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><span className="subtle">Pay ticked by</span>
-        {["Check", "ACH / Wire"].map(m => <button key={m} className="btn sm" disabled={sel.every(r => r.method === m)} onClick={() => setSelMethod(m)}>{m}</button>)}</span>}
       <span className="subtle">Tick the bills this run pays. Lower a Pay Amount to part-pay a bill; the rest stays open.{partCount ? ` · ${partCount} part-paid` : ""}</span>
       {untaken.length > 0 && <button className="btn sm" onClick={takeAllDiscounts}>
         Take {untaken.length} available discount{untaken.length === 1 ? "" : "s"} · {money(sum(untaken, o => o.amount))}</button>}
       <button className="btn sm" style={{ marginLeft: "auto" }} disabled={shown.every(({ r }) => r.sel)} onClick={() => setAll(true)}>Select all</button>
       <button className="btn sm" disabled={!shown.some(({ r }) => r.sel)} onClick={() => setAll(false)}>Deselect all</button>
     </div>
+    {sel.length > 0 && <div className="toolbar" style={{ marginBottom: 8, padding: "8px 10px", background: "var(--accent-wash)", borderRadius: 9 }}>
+      <b>{sel.length} ticked</b>
+      {/* The method the ticked bills are on shows pressed; either can be picked at any time. */}
+      <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><span className="subtle">Pay by</span>
+        {["Check", "ACH / Wire"].map(m => <button key={m} type="button" aria-pressed={selMethod === m}
+          className={"btn sm" + (selMethod === m ? " primary" : "")} onClick={() => setSelMethod(m)}>{m}</button>)}</span>
+      <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+        <span className="subtle">{selMethod === "Check" ? "Check #" : selMethod ? "Reference" : "Check # / Ref"}</span>
+        <input className="input mono" style={{ width: 150 }} value={bulkRef} disabled={bulkRefBlocked}
+          placeholder={bulkRefBlocked ? (selMethod ? "one per vendor" : "type on each row") : selMethod === "Check" ? (refFor[selGroupKeys[0]] || "next #") : "Confirmation #"}
+          title={bulkRefBlocked && !selMethod ? "The ticked bills are on different methods — pick one above, or type each on its row"
+            : bulkRefBlocked ? "Checks to several vendors are numbered from Starting Check #, one per vendor — or type each on its row"
+            : "Applies to every ticked bill — they go on one check or one remittance per vendor"}
+          onChange={e => setBulkRef(e.target.value)} /></span>
+      {bulkRefBlocked && <span className="subtle" style={{ fontSize: 12 }}>{!selMethod ? "Mixed methods — pick one to type a single reference"
+        : `${selCheckVendors} vendors by check — numbered from Starting Check #`}</span>}
+    </div>}
     <div className="toolbar" style={{ marginBottom: 8 }}>
       <select className="select" style={{ maxWidth: 240 }} value={vendorF} onChange={e => setVendorF(e.target.value)} aria-label="Filter by vendor">
         <option value="">All vendors</option>{billVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
@@ -469,7 +495,7 @@ function PayBillsModal({ db, actions, toast, onClose }) {
         const fit = applyAgainst(bal, r.amount, r.discount);
         return <tr key={r.bill.id}>
           <td><input type="checkbox" checked={r.sel} onChange={e => upd(i, { sel: e.target.checked })} /></td>
-          <td style={{ fontWeight: 600 }}>{nameOf(db, r.bill.vendorId)}</td>
+          <td style={{ fontWeight: 600, minWidth: 160 }}>{nameOf(db, r.bill.vendorId)}</td>
           <td className="mono subtle">{r.bill.ref || r.bill.number}</td>
           <td className="subtle nowrap">{fmtDate(r.bill.dueDate)}</td>
           <td className="num">{money(bal)}</td>

@@ -508,6 +508,13 @@ it to one vendor. (Receivables needs no equivalent: Receive Payment starts by pi
 Select / Deselect all act on the rows shown; a bill ticked and then filtered out is still paid, and a note under the
 table says how many.
 
+**Pay Bills ticked bar (Rev 2.19):** once anything is ticked, a bar above the table shows *Pay by Check / ACH / Wire*
+— the method the ticked bills are on shows pressed, and either can be picked any time (they used to grey out, which
+read as unavailable) — and one **Check # / Reference** box that fills every ticked group, so a vendor's bills share one
+number without scrolling to the row boxes. One ACH confirmation may cover several vendors; checks are one per vendor,
+so with checks to more than one vendor ticked (or mixed methods) the box is off and the numbers come from Starting
+Check # or each row.
+
 **Pay Bills references:** a pay run groups one payment document per vendor + method
 (`groupSel()` in `Payables.jsx`, shared by the dialog and the write). Every row has a **Check # / Ref**
 box next to its Method (Rev 2.13), shared by the bills on the same check or remittance — typing on one

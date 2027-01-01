@@ -14,7 +14,12 @@ list, not the conversation.
       parsers (PNC checking, PNC line of credit, card), aging. Runs with `npm test`.
 
 ## 2. Save time each month
-- [ ] **Payroll import (ADP)** — BLOCKED: needs a sample ADP payroll report from Tom.
+- [ ] **Payroll import (ADP)** — unblocked 2027-01-01: Tom sent ADP's *Payroll Summary* (xlsx; one row per check
+      date: Total Paid, Tax Withheld, Deductions, Net Pay, Employer Liability, Total Expenses). Each payroll is two
+      bank debits — *Wage Pay* (net) and *ADP Tax* (withheld + employer). Import should book gross to 6000 and the
+      employer share to 6100 and match the two bank lines. The 2026 *ADP Tax* debits were posted to 2380 Income Taxes
+      Payable instead of expense; a correcting data fix is ready on the NUC (kept out of git — it holds pay figures),
+      waiting on Tom's OK because it touches locked months.
 - [x] **Cash-flow forecast** (Rev 1.93) on the dashboard — next 4–8 weeks: invoices by due date in; bills due,
       payroll, line-of-credit payment, card balances out; the low point.
 - [ ] **PNC Payments API** (instant payments from Ledger + bank feed) — blocked: Tom to ask PNC about the
@@ -35,3 +40,23 @@ list, not the conversation.
 ## 5. Housekeeping
 - [x] **Trim CLAUDE.md** (1,438 → ~330 lines; detail in docs/FEATURES.md and docs/HISTORY.md) to the skeleton the standards call for; move the feature detail into
       `docs/` pages it links to.
+
+## 6. Premier reporting — Tier 1 (agreed 2027-01-01, from `docs/RESEARCH-reports-and-features.md`)
+What the tax return needs and an audit looks at. Work in this order.
+- [ ] **Audit trail that can't be bypassed** — database triggers on every money table (invoices, bills, payments,
+      expenses, journal entries, accounts, reconciliations, card / loan statements) recording who, when and old → new;
+      an **Audit Trail report** (date / user / document filters, Excel, PDF); changes to a locked period flagged.
+      Migration on the NUC (backup first). Replaces today's deletions-only `audit_log`.
+- [ ] **Comparative statements** — Income Statement with prior-year and by-month columns; Balance Sheet beginning vs
+      end of year (Schedule L); cash-basis titles ("… — Cash Basis").
+- [ ] **Statement of owner's equity** — opening equity, net income, contributions, distributions, closing; ties to
+      the balance sheet (M-2 / capital accounts).
+- [ ] **Fixed assets & depreciation** — asset register (date, cost, category, method, life, business-use %,
+      disposal), depreciation schedule, the year's book depreciation posted as one journal entry; tax depreciation
+      recorded as the CPA decides.
+- [ ] **Loan schedule / year summary** — line of credit (and any loan): opening, advances, payments, interest and
+      fees, closing, tied to the December statement.
+- [ ] **Year-end package for the CPA** — one button: Income Statement, comparative Balance Sheet, Trial Balance,
+      equity statement, GL detail, journal report, 1099 summary, loan summary, payroll summary, December
+      reconciliations, A/R and A/P at 12/31 — one PDF plus an Excel workbook; with the audit trail it also answers an
+      IRS records request.

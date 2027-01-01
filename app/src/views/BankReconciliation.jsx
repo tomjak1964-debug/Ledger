@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { uid, todayISO, isoDate, money, fmtDate, sum, pickable } from "../lib/helpers.js";
 import { round2, billBalance, balance, applyOldestFirst } from "../calc/ledger.js";
 import { accountSettings, accountLabel, TYPE_GROUP, accountByNumber } from "../calc/accounts.js";
+import { isPayrollBankLine } from "../lib/payroll.js";
 import { reconcileState, matchStatement, cashRegister, suggestVendorPayment, suggestCustomerReceipt, openInvoices, bankKey } from "../calc/bankRecon.js";
 import { AUTO_NUMBER } from "../lib/store.js";
 import { readStatementFile, parseStatement, parsePasted } from "../lib/bankStatement.js";
@@ -326,10 +327,14 @@ export function ImportStatementModal({ db, actions, toast, recon, state, onClose
       const booked = !m.item && !m.near ? bookedFor(m.line, taken) : [];
       const cp = !m.item && cardPaid(m.line);
       const lp = !m.item && !m.near && !cp && loanNamed(m.line);
-      const rule = !m.item && !m.near && !cp && !m.line.checkNo ? rules[bankKey(m.line.desc)] : null;
+      // A payroll debit (Wage Pay, ADP Tax) is booked by importing ADP's Payroll Summary — Journal Entries →
+      // Import Payroll — which it then matches; it is never posted from here or filled in from a remembered
+      // rule (that is how 2026's ADP Tax went to 2380 Income Taxes Payable).
+      const pay = !m.item && !m.near && m.line.amount < 0 && isPayrollBankLine(m.line.desc);
+      const rule = !m.item && !m.near && !cp && !pay && !m.line.checkNo ? rules[bankKey(m.line.desc)] : null;
       const vp = !m.item && !cp && !lp && vendorPay(m.line);
       const cr = !m.item && !lp && suggestCustomerReceipt(db, m.line);
-      const base = { ...m, take: true, action: m.item ? "clear" : m.near ? "fix" : booked.length ? "booked" : vp ? "vendor" : cr ? "customer" : "post",
+      const base = { ...m, take: true, action: m.item ? "clear" : m.near ? "fix" : booked.length ? "booked" : pay ? "payroll" : vp ? "vendor" : cr ? "customer" : "post",
         bookedKey: booked[0]?.key || "", redate: true,
         customerId: cr ? cr.customerId : "", invoiceId: cr ? cr.invoiceId : "", invDesc: m.line.desc, invAccount: "", account: cp ? String(cp.card.account) : lp ? String(lp.account) : m.line.amount < 0 ? "" : "4300",
         payee: cp ? cp.card.name : lp ? lp.name : guessPayee(m.line.desc), recordAs: cp || lp ? "journal" : m.line.amount < 0 ? "expense" : "journal", cardPay: cp || null,
@@ -549,7 +554,7 @@ export function ImportStatementModal({ db, actions, toast, recon, state, onClose
   const postAccounts = (out) => out ? ["expense", "cos", "equity", "liability", "asset"] : ["income", "equity", "liability", "asset"];
   return <Modal title={"Import Statement — " + fmtDate(recon.statementDate)} onClose={onClose} wide
     foot={<>
-      <span className="subtle" style={{ marginRight: "auto" }}>{rows.length ? `${toClear.length} matched · ${toPost.length + toVendor.length + toCustomer.length + toPre.length + toFix.length} to post${toBooked.length ? ` · ${toBooked.length} found under another date` : ""} · ${rows.filter(r => !r.item && r.action === "skip").length} left alone` : ""}</span>
+      <span className="subtle" style={{ marginRight: "auto" }}>{rows.length ? `${toClear.length} matched · ${toPost.length + toVendor.length + toCustomer.length + toPre.length + toFix.length} to post${toBooked.length ? ` · ${toBooked.length} found under another date` : ""} · ${rows.filter(r => !r.item && (r.action === "skip" || r.action === "payroll")).length} left alone` : ""}</span>
       <button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn primary" disabled={busy || !canApply} onClick={apply}>{busy ? "Working…" : "Apply"}</button></>}>
     {!parsed ? <>
@@ -585,11 +590,16 @@ export function ImportStatementModal({ db, actions, toast, recon, state, onClose
                 <select className="select" value={r.action} onChange={e => setRow(i, { action: e.target.value })}>
                   {r.near && <option value="fix">Fix the books — it was {money(Math.abs(r.line.amount))}, not {money(Math.abs(r.near.amount))}</option>}
                   {bookedFor(r.line).length > 0 && <option value="booked">{r.line.amount > 0 ? "A receipt" : "A payment"} already in Ledger, dated otherwise</option>}
-                  <option value="post">{r.line.amount < 0 ? "Post as money out" : "Post as money in"}</option>
-                  {r.line.amount < 0 && <option value="vendor">Vendor bill payment (keeps the vendor's account and 1099)</option>}
+                  {isPayrollBankLine(r.line.desc) && r.line.amount < 0
+                    ? <option value="payroll">Payroll — import ADP's Payroll Summary, then this matches</option>
+                    : <option value="post">{r.line.amount < 0 ? "Post as money out" : "Post as money in"}</option>}
+                  {r.line.amount < 0 && !isPayrollBankLine(r.line.desc) && <option value="vendor">Vendor bill payment (keeps the vendor's account and 1099)</option>}
                   {r.line.amount > 0 && <option value="customer">Customer receipt (keeps the customer's account)</option>}
                   <option value="pre">{r.line.amount < 0 ? "Written before Ledger — a December check that cleared now" : "Deposited before Ledger — in transit at the start"}</option>
                   <option value="skip">Leave it — I'll enter it myself</option></select>
+                {r.action === "payroll" && <span className="subtle" style={{ fontSize: 12 }}>
+                  Left for now. Book the payroll under Journal Entries → <b>Import Payroll (ADP)</b> — gross pay to wages, the employer's taxes to
+                  payroll tax expense — then import this statement again and it matches.</span>}
                 {r.action === "fix" && r.near && (() => {
                   const f = r.near.type !== "expense" && findPayment(r.near);
                   const diff = round2(Math.abs(r.line.amount) - Math.abs(r.near.amount));

@@ -1103,3 +1103,26 @@ Capacitor store apps (PWA covers home-screen install today).
 
 ---
 
+**The audit trail is written by the database** (migration 047, Rev 2.23): `audit_row()` triggers on the books' tables
+(invoices and lines, payments, bills, expenses, journal entries, accounts, reconciliations and cleared items, card and
+loan statements, contacts, settings, users & access, recurring, sales orders and lines, purchase orders) write
+`audit_trail` — who (the member's email; `database` for a change made on the server, such as a data fix), when, table,
+row, action, the row's date, and the values (whole row on insert / delete; only the changed fields, old and new, on
+update; an update that changes nothing isn't recorded). A change to anything dated on or before the lock date is
+flagged `in_locked_period`. Nobody can write, change or delete it through the API (select only, for members with
+Reports). **Reports → Company → Audit Trail** (`lib/auditTrail.js` names the record and lists each change, settings by
+path, e.g. `data.accounts.lockDate`): date range (fetched for the range, a page at a time), record type, search,
+*Locked months only*, Excel, PDF. Recorded from 2027-01-01. `bank_info` is deliberately not audited (account numbers).
+The old deletions-only `audit_log` (Settings) stays as history.
+
+**Payroll comes in from ADP** (Rev 2.23, `lib/payroll.js`, `components/PayrollImportModal.jsx`): Journal Entries →
+**Import Payroll (ADP)** reads ADP's *Payroll Summary* export (.xlsx or .csv; Check Date · Name · Total Paid · Tax
+Withheld · Deductions · Net Pay · Employer Liability …; title and total lines ignored; each row checked gross − tax −
+deductions = net). One journal entry per check date, ref `ADP Payroll`: Dr wages (gross), Dr payroll tax expense
+(employer liability), Cr checking net pay (*Wage Pay* on the statement), Cr checking tax withheld + employer (*ADP
+Tax*), Cr a deductions liability if any — the two checking lines are separate register items, so the statement
+import clears each against its bank line. Accounts default to 6000 / 6100 / the cash account and are remembered in
+`settings.accounts.payroll`. A payroll already in the books — an entry for that date, or its bank debits within 5
+days — and one in a locked month come in unticked. In the **statement import**, an unmatched payroll debit (`ADP TAX`,
+`WAGE PAY`, `PAYROLL`, not ADP's fees) can only be left for the payroll import — it can't be posted and no remembered
+rule applies to it (2026's ADP Tax went to 2380 that way; fixed by `data-fixes/2027-01-01_adp_payroll_taxes_to_expense`).

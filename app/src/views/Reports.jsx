@@ -13,6 +13,8 @@ import {
   agedReceivables, agedPayables, incomeExpenseByMonth, receiptGroups,
 } from "../calc/reports.js";
 import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui.jsx";
+import { supabase } from "../lib/supabaseClient.js";
+import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
 import { ten99Export, TEN99_COLUMNS, toCSV } from "../lib/ten99Csv.js";
 import { generalLedger, trialBalance, incomeStatement, balanceSheet, vendor1099, ledgerAccounts } from "../calc/gl.js";
 import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel } from "../calc/accounts.js";
@@ -59,6 +61,7 @@ const REPORTS = {
   jobTracking: { label: "Job Tracking", blurb: "Every job: job #, PO, sales order, proposal, description, where it stands, and each billing milestone — not invoiced, ready to invoice, or invoiced.", party: "customer", Render: JobTrackingReport },
   proposals: { label: "Proposals", blurb: "Proposals still out — draft or submitted — with the job #, customer, description, type, date, status and total from the Proposals page.", party: "customer", Render: ProposalsReport },
   jobCosting: { label: "Job Costing", blurb: "Profit per job: the specs and proposal budget it was sold on, against the costs booked to it from bills, expenses, time, journal lines and costs entered by hand.", party: "customer", Render: JobCostingReport },
+  audit: { label: "Audit Trail", blurb: "Every change to the books, recorded by the database: who, when, the record, and each field's old and new value. Changes to locked months are flagged.", party: null, Render: AuditTrailReport },
   emails: { label: "Correspondence", blurb: "Every email sent from Ledger: when, by whom, to and cc, what kind of document, the subject, the files attached and whether it went through.", party: null, Render: CorrespondenceReport },
   v1099: { label: "1099 Vendor Report", blurb: "Every 1099 vendor paid in the year, each payment made, the total, and whether the year's limit ($600; $2,000 from 2026) was met, with a CSV for a 1099 e-file service.", party: "vendor", Render: Vendor1099Report },
 };
@@ -73,7 +76,7 @@ const CATEGORIES = [
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements"] },
   { key: "time", label: "Time/Expense Reports", icon: ICONS.clock, blurb: "Hours logged and business spending.", reports: ["expenses"] },
-  { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every email sent from Ledger, to whom, and what was attached.", reports: ["emails"] },
+  { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every change to the books, and every email sent from Ledger.", reports: ["audit", "emails"] },
 ];
 
 export default function ReportsView({ db, toast, reportRequest }) {
@@ -835,6 +838,92 @@ function Vendor1099Report({ db, to, partyId, partyLine }) {
           : <div className="subtle">E-file CSV is ready: {efile.nec.length ? `${efile.nec.length} 1099-NEC` : ""}{efile.nec.length && efile.misc.length ? " and " : ""}{efile.misc.length ? `${efile.misc.length} 1099-MISC` : ""}, each with a Tax ID and a full address.</div>}
         <div className="subtle" style={{ marginTop: 6, fontSize: 12 }}>E-file CSV has one row per vendor at or over the limit: recipient details, email and the box amount. Upload it to the e-file service (TaxBandits, Avalara 1099, Tax1099 …) with its "upload your own file" option and match the columns once; TMJ is set up there as the payer.</div>
       </div>}
+    </ReportCard>
+  </>;
+}
+
+/* ---------- Audit Trail (migration 047) ----------
+   Read straight from audit_trail, which database triggers write for every
+   insert, update and delete on the books — whoever or whatever made it (the app,
+   an edge function, a data fix on the server, shown as "database"). Fetched for
+   the date range only, a page at a time, since it only grows. */
+function AuditTrailReport({ db, from, to, rangeLabel: label }) {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  const [lockedOnly, setLockedOnly] = useState(false);
+  const [table, setTable] = useState("");
+  useEffect(() => {
+    let live = true;
+    setRows(null); setErr("");
+    (async () => {
+      const out = [];
+      const start = from ? new Date(from + "T00:00:00").toISOString() : null;
+      const end = to ? new Date(to + "T23:59:59.999").toISOString() : null;
+      for (let page = 0; page < 50; page++) {
+        let qy = supabase.from("audit_trail").select("*").order("at", { ascending: false }).range(page * 1000, page * 1000 + 999);
+        if (start) qy = qy.gte("at", start);
+        if (end) qy = qy.lte("at", end);
+        const { data, error } = await qy;
+        if (error) { if (live) setErr(error.message); return; }
+        out.push(...data);
+        if (data.length < 1000) break;
+      }
+      if (live) setRows(out.map(r => ({ ...r, label: recordLabel(r, db), changes: changesOf(r) })));
+    })();
+    return () => { live = false; };
+  }, [from, to]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const when = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }); };
+  const needle = q.trim().toLowerCase();
+  const shown = (rows || []).filter(r => (!lockedOnly || r.in_locked_period) && (!table || r.table_name === table)
+    && (!needle || [r.user_email, r.label, AUDIT_TABLES[r.table_name], ...r.changes.flatMap(c => [c.field, c.from, c.to])].some(x => String(x || "").toLowerCase().includes(needle))));
+  const { sorted, sort, onSort } = useTableSort(shown, {
+    when: r => r.at, who: r => r.user_email, action: r => r.action, record: r => (AUDIT_TABLES[r.table_name] || r.table_name) + " " + r.label,
+    date: r => r.doc_date || "", changes: r => r.changes.length, locked: r => (r.in_locked_period ? 1 : 0),
+  }, { key: "when", dir: "desc" });
+  const ACTION = { insert: ["green", "Added"], update: ["blue", "Changed"], delete: ["red", "Deleted"] };
+  const changeText = r => r.changes.map(c => r.action === "update" ? `${c.field}: ${c.from} → ${c.to}` : `${c.field}: ${c.to || c.from}`).join("\n");
+  const exportCSV = () => downloadCSV("audit-trail",
+    ["When", "Who", "Action", "Record type", "Record", "Document date", "Locked period", "Changes"],
+    sorted.map(r => [when(r.at), r.user_email, (ACTION[r.action] || [, r.action])[1], AUDIT_TABLES[r.table_name] || r.table_name, r.label, r.doc_date || "", r.in_locked_period ? "Yes" : "", changeText(r)]), label);
+  const lockedCount = (rows || []).filter(r => r.in_locked_period).length;
+  return <>
+    <div className="grid" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 16 }}>
+      <div className="stat"><div className="lbl">Changes</div><div className="val mono">{rows ? rows.length : "…"}</div><div className="meta">recorded in this range</div></div>
+      <div className="stat"><div className="lbl">By</div><div className="val mono">{rows ? new Set(rows.map(r => r.user_email)).size : "…"}</div><div className="meta">different people or processes</div></div>
+      <div className="stat"><div className="lbl">In locked months</div><div className={"val mono" + (lockedCount ? " neg" : "")}>{rows ? lockedCount : "…"}</div><div className="meta">changes to anything dated on or before the lock</div></div>
+    </div>
+    <ReportCard title="Audit Trail" rangeLabel={label} right={<>
+      <select className="select no-print" style={{ maxWidth: 190 }} value={table} onChange={e => setTable(e.target.value)} aria-label="Record type">
+        <option value="">All records</option>{Object.entries(AUDIT_TABLES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      <input className="input no-print" style={{ maxWidth: 200 }} value={q} onChange={e => setQ(e.target.value)} placeholder="Search who, record, field…" />
+      <label className="subtle no-print" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+        <input type="checkbox" checked={lockedOnly} onChange={e => setLockedOnly(e.target.checked)} />Locked months only</label>
+      <button className="btn sm no-print" disabled={!rows} onClick={exportCSV}>Export Excel</button></>}>
+      {err ? <Empty icon={ICONS.reports} title="Couldn't load the audit trail" msg={err} />
+        : !rows ? <div className="card-body subtle">Loading…</div>
+          : sorted.length === 0
+            ? <Empty icon={ICONS.reports} title="No changes in this range" msg={rows.length ? "Nothing matches that filter." : "Every change to the books is recorded from Jan 1, 2027 on — pick a range that includes it."} />
+            : <table><thead><tr>
+              <SortTh label="When" col="when" sort={sort} onSort={onSort} />
+              <SortTh label="Who" col="who" sort={sort} onSort={onSort} />
+              <SortTh label="Action" col="action" sort={sort} onSort={onSort} />
+              <SortTh label="Record" col="record" sort={sort} onSort={onSort} />
+              <SortTh label="Dated" col="date" sort={sort} onSort={onSort} />
+              <SortTh label="What changed" col="changes" sort={sort} onSort={onSort} />
+            </tr></thead>
+              <tbody>{sorted.map(r => <tr key={r.id}>
+                <td className="subtle nowrap">{when(r.at)}</td>
+                <td style={{ wordBreak: "break-word" }}>{r.user_email || "—"}</td>
+                <td><span className={"badge " + (ACTION[r.action] || ["gray"])[0]}><span className="dot"></span>{(ACTION[r.action] || [, r.action])[1]}</span></td>
+                <td><div style={{ fontWeight: 600 }}>{AUDIT_TABLES[r.table_name] || r.table_name}</div><div className="mono subtle" style={{ fontSize: 12 }}>{r.label}</div></td>
+                <td className="nowrap">{r.doc_date ? fmtDate(r.doc_date) : "—"}
+                  {r.in_locked_period && <div><span className="badge red" title="Dated on or before the lock date when it changed"><span className="dot"></span>Locked month</span></div>}</td>
+                <td className="mono" style={{ fontSize: 12, whiteSpace: "pre-line", wordBreak: "break-word" }}>{changeText(r) || "—"}</td>
+              </tr>)}</tbody></table>}
+      <div className="card-body subtle" style={{ paddingTop: 10 }}>
+        Written by the database for every addition, change and deletion — from any device, user, or a fix run on the server ("database") — and can't be edited or removed from the app. Recorded since Jan 1, 2027.
+      </div>
     </ReportCard>
   </>;
 }

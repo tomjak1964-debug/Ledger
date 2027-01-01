@@ -4,6 +4,7 @@ import { round2 } from "../calc/ledger.js";
 import { accountLabel } from "../calc/accounts.js";
 import { useFilters } from "../components/useFilters.jsx";
 import AccountSelect from "../components/AccountSelect.jsx";
+import PayrollImportModal from "../components/PayrollImportModal.jsx";
 import { JobSelect, CostCategorySelect } from "../components/JobCostPicker.jsx";
 import { Ico, ICONS, Empty, Modal, Field, SortTh, useTableSort, ActionMenu, MenuItem } from "../components/ui.jsx";
 
@@ -21,6 +22,7 @@ const totals = lines => {
 
 export default function JournalEntriesView({ db, actions, toast, readOnly }) {
   const [edit, setEdit] = useState(null);
+  const [payroll, setPayroll] = useState(false);
   const entries = db.journalEntries || [];
   const f = useFilters();
   const shown = entries.filter(j => f.keep(j.date));
@@ -39,8 +41,9 @@ export default function JournalEntriesView({ db, actions, toast, readOnly }) {
 
   return <div>
     {!readOnly && <div className="toolbar">
-      <p className="subtle" style={{ margin: 0 }}>Book what no document covers — payroll, employer taxes, depreciation, an adjustment. Every entry must balance.</p>
-      <button className="btn primary" style={{ marginLeft: "auto" }} onClick={startNew}><Ico d={ICONS.plus} size={15} />New Journal Entry</button>
+      <p className="subtle" style={{ margin: 0 }}>Book what no document covers — depreciation, an adjustment; payroll comes in from ADP's Payroll Summary. Every entry must balance.</p>
+      <button className="btn" style={{ marginLeft: "auto" }} onClick={() => setPayroll(true)}><Ico d={ICONS.download || ICONS.plus} size={15} />Import Payroll (ADP)</button>
+      <button className="btn primary" onClick={startNew}><Ico d={ICONS.plus} size={15} />New Journal Entry</button>
     </div>}
     {f.bar()}
     <div className="card">
@@ -74,6 +77,7 @@ export default function JournalEntriesView({ db, actions, toast, readOnly }) {
               </td>
             </tr>)}</tbody></table>}
     </div>
+    {payroll && <PayrollImportModal db={db} actions={actions} toast={toast} onClose={() => setPayroll(false)} />}
     {edit && <JournalEntryModal db={db} entry={edit} readOnly={readOnly} onClose={() => setEdit(null)}
       onSave={async j => { const saved = await actions.saveJournalEntry(j); if (saved) { setEdit(null); toast(`${saved.number} saved`); } }} />}
   </div>;

@@ -278,19 +278,13 @@ function PayBillsModal({ db, actions, toast, onClose }) {
   // amount + discount settles it.
   const updDiscount = (i, v) => setRows(rs => rs.map((r, x) => x === i
     ? { ...r, discount: v, amount: round2(Math.max(0, billBalance(r.bill) - (Number(v) || 0))), sel: true } : r));
-  // Narrow the list to one vendor, or to the bills that are costs of one
-  // customer's jobs (the bill's job, or any line's). Select / Deselect all act
-  // on what's shown; a bill ticked and then filtered out is still paid, and the
-  // note under the table says so.
+  // Narrow the list to one vendor. Select / Deselect all act on what's shown;
+  // a bill ticked and then filtered out is still paid, and the note under the
+  // table says so.
   const [vendorF, setVendorF] = useState("");
-  const [customerF, setCustomerF] = useState("");
-  const custOfJob = id => db.salesOrders.find(so => so.id === id)?.customerId || "";
-  const customersOf = b => new Set([b.salesOrderId, ...(b.lines || []).map(l => l.salesOrderId)].filter(Boolean).map(custOfJob).filter(Boolean));
   const billVendors = [...new Set(openBills.map(b => b.vendorId).filter(Boolean))]
     .map(id => ({ id, name: nameOf(db, id) })).sort((a, b) => a.name.localeCompare(b.name));
-  const billCustomers = [...new Set(openBills.flatMap(b => [...customersOf(b)]))]
-    .map(id => ({ id, name: nameOf(db, id) })).sort((a, b) => a.name.localeCompare(b.name));
-  const shows = r => (!vendorF || r.bill.vendorId === vendorF) && (!customerF || customersOf(r.bill).has(customerF));
+  const shows = r => !vendorF || r.bill.vendorId === vendorF;
   const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => shows(r));
   const hiddenTicked = rows.filter(r => r.sel && !shows(r)).length;
   const setAll = (s) => setRows(rs => rs.map(r => shows(r) ? { ...r, sel: s } : r));
@@ -465,10 +459,7 @@ function PayBillsModal({ db, actions, toast, onClose }) {
     <div className="toolbar" style={{ marginBottom: 8 }}>
       <select className="select" style={{ maxWidth: 240 }} value={vendorF} onChange={e => setVendorF(e.target.value)} aria-label="Filter by vendor">
         <option value="">All vendors</option>{billVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
-      <select className="select" style={{ maxWidth: 240 }} value={customerF} onChange={e => setCustomerF(e.target.value)} aria-label="Filter by customer"
-        title="Bills that are costs of this customer's jobs" disabled={billCustomers.length === 0}>
-        <option value="">All customers</option>{billCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-      {(vendorF || customerF) && <button className="btn sm ghost" onClick={() => { setVendorF(""); setCustomerF(""); }}>Clear filter</button>}
+      {vendorF && <button className="btn sm ghost" onClick={() => setVendorF("")}>Clear filter</button>}
       <span className="subtle">Showing {shown.length} of {rows.length} open bill{rows.length === 1 ? "" : "s"}</span>
     </div>
     <table><thead><tr><th></th><th>Vendor</th><th>Bill / Ref</th><th>Due</th><th className="num">Balance</th><th className="num">Discount</th><th className="num">Pay Amount</th><th className="num">Left open</th><th>Method</th><th>Check # / Ref</th></tr></thead>

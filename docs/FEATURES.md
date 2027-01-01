@@ -503,8 +503,8 @@ Pay dialog it was already in. The advice covers the whole payment — every bill
 settled — and goes to the vendor's A/P remittance contact. Checks are excluded: they carry
 their own printed stub.
 
-**Pay Bills filters (Rev 2.17):** above the bill list, *All vendors* narrows it to one vendor and *All customers*
-to the bills that are costs of one customer's jobs (the bill's job or any line's job → that sales order's customer).
+**Pay Bills vendor filter (Rev 2.17, customer filter dropped in 2.18):** above the bill list, *All vendors* narrows
+it to one vendor. (Receivables needs no equivalent: Receive Payment starts by picking the customer.)
 Select / Deselect all act on the rows shown; a bill ticked and then filtered out is still paid, and a note under the
 table says how many.
 

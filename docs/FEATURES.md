@@ -673,8 +673,15 @@ Gross Profit · Expenses · Net Income, for the range and the year to date at it
 revenue; an account with nothing in either column is left off, so the statement is only as long as
 the accounts in use) and `vendor1099()` (each 1099-NEC /
 1099-MISC vendor's cash payments in the year — bill payments plus expense entries payable to the
-vendor's name — with the $600 limit; a 1099 vendor paid nothing in the year is left off, since no
-1099 goes to them) are the four reports under General Ledger / Financial Statements
+vendor's name — with the year's limit from `ten99Limit(year)`: $600 through 2025, **$2,000 from 2026** (One Big
+Beautiful Bill Act; indexed for inflation from 2027 — add each year's figure to `TEN99_LIMITS` when the IRS publishes
+it); a 1099 vendor paid nothing in the year is left off, since no 1099 goes to them. The report's **IRIS CSV** (Rev
+2.21, `lib/iris.js`) downloads the vendors at or over the limit for e-filing at irs.gov/iris — one file per form
+(1099-NEC, 1099-MISC), a row per vendor: tax year, TIN type (EIN from `12-3456789`, SSN from `123-45-6789`) and TIN,
+name, address split into street / city / state / ZIP (from the Address box's last line, "City, ST 12345"), country,
+vendor ID as account number, amount. Anything IRIS would refuse — no Tax ID, a Tax ID without its dashes, an address it
+can't split — is listed under the report first. IRIS only accepts its own template, downloaded in the portal; the
+columns are named to be copied into it) are the four reports under General Ledger / Financial Statements
 / Accounts Payable in Reports. The old cash-basis P&L stays alongside. A number a document names that
 the chart lacks still reports, as "(not in chart)". `tools/sage-lists-sql.py` turns the Sage Vendor and
 Customer lists into the data fix that fills each contact's account, 1099 type and tax id.
@@ -732,7 +739,7 @@ locked through 2026-10-31 on 2026-11-14.
 
 **Year-End** (the card under Closing on Month-End Close; `yearEnd()` in `calc/close.js`): for the year picked (the one
 just ended through March, else this one) — every month locked (12 of 12), **1099s** (vendors marked NEC / MISC over
-$600 with no Tax ID → get a W-9; vendors paid over $600 by bill payment, not by card, who aren't marked → review, each
+the year's limit with no Tax ID → get a W-9; vendors paid over it by bill payment, not by card, who aren't marked → review, each
 with **No 1099 needed**, remembered in `settings.accounts.ten99Reviewed`), links to the accountant's reports opening on
 the whole year (Income Statement, Balance Sheet, Trial Balance, General Ledger, Aged Receivables / Payables — `go("reports",
 { report, from, to })`, which `ReportsView` reads as `reportRequest`), the year's net income or loss carried into

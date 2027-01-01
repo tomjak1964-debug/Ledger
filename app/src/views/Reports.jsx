@@ -13,7 +13,8 @@ import {
   agedReceivables, agedPayables, incomeExpenseByMonth, receiptGroups,
 } from "../calc/reports.js";
 import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui.jsx";
-import { generalLedger, trialBalance, incomeStatement, balanceSheet, vendor1099, ledgerAccounts, TEN99_LIMIT } from "../calc/gl.js";
+import { irisExport, IRIS_COLUMNS, toCSV } from "../lib/iris.js";
+import { generalLedger, trialBalance, incomeStatement, balanceSheet, vendor1099, ledgerAccounts } from "../calc/gl.js";
 import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel } from "../calc/accounts.js";
 import { reconcileState } from "../calc/bankRecon.js";
 import FilterBar, { rangeLabel } from "../components/FilterBar.jsx";
@@ -55,7 +56,7 @@ const REPORTS = {
   proposals: { label: "Proposals", blurb: "Proposals still out — draft or submitted — with the job #, customer, description, type, date, status and total from the Proposals page.", party: "customer", Render: ProposalsReport },
   jobCosting: { label: "Job Costing", blurb: "Profit per job: the specs and proposal budget it was sold on, against the costs booked to it from bills, expenses, time, journal lines and costs entered by hand.", party: "customer", Render: JobCostingReport },
   emails: { label: "Correspondence", blurb: "Every email sent from Ledger: when, by whom, to and cc, what kind of document, the subject, the files attached and whether it went through.", party: null, Render: CorrespondenceReport },
-  v1099: { label: "1099 Vendor Report", blurb: "Every 1099 vendor paid in the year, each payment made, the total, and whether the $600 limit was met.", party: "vendor", Render: Vendor1099Report },
+  v1099: { label: "1099 Vendor Report", blurb: "Every 1099 vendor paid in the year, each payment made, the total, and whether the year's limit ($600; $2,000 from 2026) was met, with a CSV for IRS IRIS e-filing.", party: "vendor", Render: Vendor1099Report },
 };
 
 const CATEGORIES = [
@@ -773,12 +774,27 @@ function ReconciliationSummary({ db, from, to }) {
 /* ---------- 1099 Vendor Report ----------
    For the calendar year the range ends in: every vendor marked 1099-NEC or
    1099-MISC, its address and tax id, each payment made that year with its
-   check or reference number, the total, and whether the $600 limit was met. */
+   check or reference number, the total, and whether the year's limit was met
+   ($600 through 2025, $2,000 from 2026 — ten99Limit in calc/gl.js). IRIS CSV
+   downloads the vendors over the limit for e-filing at irs.gov/iris
+   (lib/iris.js), one file per form, after listing anything still missing. */
 function Vendor1099Report({ db, to, partyId, partyLine }) {
   const year = (to || todayISO()).slice(0, 4);
   const r0 = vendor1099(db, year);
   const rows = partyId ? r0.rows.filter(x => x.vendor.id === partyId) : r0.rows;
   const [detail, setDetail] = useState(true);
+  const limit = r0.limit;
+  const iris = irisExport({ ...r0, rows });
+  const irisCount = iris.nec.length + iris.misc.length;
+  const downloadIris = () => {
+    if (iris.problems.length && !confirm(`${iris.problems.length} vendor${iris.problems.length === 1 ? " needs" : "s need"} fixing before IRIS will take ${iris.problems.length === 1 ? "it" : "them"} (listed under the report). Download anyway?`)) return;
+    ["nec", "misc"].filter(f => iris[f].length).forEach(f => {
+      const blob = new Blob([toCSV(IRIS_COLUMNS[f], iris[f])], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = `1099-${f.toUpperCase()}-${year}-IRIS.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  };
   const exportCSV = () => downloadCSV("1099-vendors-" + year,
     ["Vendor ID", "Vendor", "Address", "1099 Type", "Tax ID", "Date", "Trans No", "Amount", "Total", "Limit Met"],
     rows.flatMap(x => x.lines.length
@@ -791,7 +807,7 @@ function Vendor1099Report({ db, to, partyId, partyLine }) {
   return <>
     <div className="grid" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 16 }}>
       <div className="stat"><div className="lbl">Year</div><div className="val mono">{year}</div><div className="meta">the year the date range ends in</div></div>
-      <div className="stat"><div className="lbl">1099 Vendors Paid</div><div className="val mono">{rows.length}</div><div className="meta">{rows.filter(x => x.limitMet).length} at or over {money(TEN99_LIMIT)} · {setup} marked for 1099s</div></div>
+      <div className="stat"><div className="lbl">1099 Vendors Paid</div><div className="val mono">{rows.length}</div><div className="meta">{rows.filter(x => x.limitMet).length} at or over the {year} limit of {money(limit)} · {setup} marked for 1099s</div></div>
       <div className="stat"><div className="lbl">Paid</div><div className="val mono neg">{money(rows.reduce((t, x) => t + x.total, 0))}</div><div className="meta">cash paid to 1099 vendors in {year}</div></div>
     </div>
     <ReportCard title={"1099 Vendor Report — " + year} rangeLabel={["For the year " + year, partyLine].filter(Boolean).join(" · ")} right={<>
@@ -799,7 +815,9 @@ function Vendor1099Report({ db, to, partyId, partyLine }) {
         <button className={detail ? "" : "on"} onClick={() => setDetail(false)}>Summary</button>
         <button className={detail ? "on" : ""} onClick={() => setDetail(true)}>Detail</button>
       </div>
-      <button className="btn sm no-print" onClick={exportCSV}>Export Excel</button></>}>
+      <button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>
+      <button className="btn sm no-print" disabled={!irisCount} onClick={downloadIris}
+        title={irisCount ? `The ${irisCount} vendor${irisCount === 1 ? "" : "s"} at or over ${money(limit)}, as CSV for the IRS's IRIS portal` : `No vendor reached ${money(limit)} in ${year}`}>IRIS CSV</button></>}>
       {rows.length === 0
         ? <Empty icon={ICONS.contacts} title={emptyTitle} msg={emptyMsg} />
         : <table><thead><tr>
@@ -827,8 +845,17 @@ function Vendor1099Report({ db, to, partyId, partyLine }) {
             </tr>);
           })}</tbody></table>}
       <div className="card-body subtle" style={{ paddingTop: 10 }}>
-        Cash paid in {year}: every bill payment to the vendor plus any expense entry whose payee is the vendor's name. Discounts taken are not payments. A 1099 vendor paid nothing in the year is left off. Limit met at {money(TEN99_LIMIT)}.
+        Cash paid in {year}: every bill payment to the vendor plus any expense entry whose payee is the vendor's name. Discounts taken are not payments. A 1099 vendor paid nothing in the year is left off. Limit met at {money(limit)} for payments made in {year}{Number(year) >= 2026 ? " (raised from $600 from 2026)" : ""}.
       </div>
+      {irisCount > 0 && <div className="card-body no-print" style={{ paddingTop: 0 }}>
+        {iris.problems.length > 0
+          ? <div style={{ padding: "10px 12px", background: "var(--warn-wash)", borderRadius: 9 }}>
+            <b>Fix before filing with IRIS:</b>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 20 }}>{iris.problems.map(p => <li key={p.name}><b>{p.name}</b> — {p.issues.join("; ")}</li>)}</ul>
+            <div className="subtle" style={{ marginTop: 6 }}>Edit the vendor under Vendors & Purchases → Vendors (Tax ID from their W-9; address with the city, state and ZIP on the last line).</div></div>
+          : <div className="subtle">IRIS CSV is ready: {iris.nec.length ? `${iris.nec.length} 1099-NEC` : ""}{iris.nec.length && iris.misc.length ? " and " : ""}{iris.misc.length ? `${iris.misc.length} 1099-MISC` : ""}, each with a Tax ID and a full address.</div>}
+        <div className="subtle" style={{ marginTop: 6, fontSize: 12 }}>IRIS CSV has one row per vendor at or over the limit, recipient fields and the box amount. TMJ is picked as the payer in the portal. IRIS only takes its own template, so copy these columns into the template you download from the portal.</div>
+      </div>}
     </ReportCard>
   </>;
 }

@@ -335,10 +335,21 @@ export function balanceSheet(db, asOf) {
 // 1099 vendor report for a calendar year: every vendor marked 1099-NEC or
 // 1099-MISC, with the cash paid to them that year — bill payments, and expense
 // entries whose payee is that vendor's name — one line per payment, the total,
-// and whether the $600 reporting threshold was met.
-export const TEN99_LIMIT = 600;
+// and whether the year's reporting threshold was met.
+// The 1099-NEC / 1099-MISC threshold is set by the year the payments were made
+// in: $600 through 2025, $2,000 from 2026 (One Big Beautiful Bill Act §70433).
+// From 2027 the IRS indexes it for inflation — add each year's figure here
+// when the IRS publishes it; a year not listed uses the latest one.
+const TEN99_LIMITS = { 2026: 2000 };
+export function ten99Limit(year) {
+  const y = parseInt(year, 10);
+  if (!(y >= 2026)) return 600;
+  const known = Object.keys(TEN99_LIMITS).map(Number).filter(k => k <= y).sort((a, b) => b - a);
+  return TEN99_LIMITS[known[0]];
+}
 export function vendor1099(db, year) {
   const y = String(year);
+  const limit = ten99Limit(y);
   const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const vendors = db.contacts.filter(c => c.type === "vendor" && (c.ten99 === "nec" || c.ten99 === "misc"));
   // Paid by card is not the payer's to report — the card company reports it on
@@ -359,10 +370,10 @@ export function vendor1099(db, year) {
     });
     lines.sort((a, b) => a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref, undefined, { numeric: true }));
     const total = round2(sum(lines, l => l.amount));
-    return { vendor: v, lines, total, limitMet: total >= TEN99_LIMIT };
+    return { vendor: v, lines, total, limitMet: total >= limit - 0.005 };
   }).filter(r => r.total > 0.005) // a vendor paid nothing in the year gets no 1099, so it is not listed
     .sort((a, b) => (a.vendor.code || a.vendor.name).localeCompare(b.vendor.code || b.vendor.name, undefined, { sensitivity: "base" }));
-  return { year: y, rows, total: round2(sum(rows, r => r.total)) };
+  return { year: y, limit, rows, total: round2(sum(rows, r => r.total)) };
 }
 
 export { accountByNumber, accountsOfType };

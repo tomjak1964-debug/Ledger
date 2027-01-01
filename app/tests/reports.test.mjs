@@ -66,7 +66,7 @@ test("year-end: 1099 vendors over the limit without a Tax ID, and unmarked vendo
   const { yearEnd } = await import("../src/calc/close.js");
   const db = books({
     contacts: [{ id: "v1", type: "vendor", name: "Contractor A", ten99: "nec", taxId: "" }, { id: "v2", type: "vendor", name: "Supplier B", ten99: "" }],
-    bills: [{ id: "b1", vendorId: "v1", date: "2026-03-01", amount: 900, lines: [], payments: [pay("p1", 900, "2026-03-05")] },
+    bills: [{ id: "b1", vendorId: "v1", date: "2026-03-01", amount: 2500, lines: [], payments: [pay("p1", 2500, "2026-03-05")] },
       { id: "b2", vendorId: "v2", date: "2026-03-01", amount: 5000, lines: [], payments: [pay("p2", 5000, "2026-03-05")] }],
   });
   const y = yearEnd(db, 2026, { today: "2026-11-14" });

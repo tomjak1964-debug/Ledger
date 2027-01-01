@@ -409,7 +409,9 @@ make a jsPDF + autotable document from the report's own tables (`reportRef` arou
 you can select, the TMJ logo and letterhead with the report's title, its date / as-of and the customer or vendor it's
 filtered to at the head of **every page**, column headings repeated on each page, and a footer of company · printed
 date · **Page n of m**. Stat tiles become a summary strip; each table keeps the screen's alignment and weight
-(amounts right, totals and shaded subtotals bold / shaded, document numbers in courier); `.no-print` controls, buttons
+(amounts right, totals and shaded subtotals bold / shaded, document numbers in courier) and its **indent** — a
+body cell padded further in than the table's plainest cell (the P&L's lines under Income / Expenses, say) keeps that
+step on the page (Rev 2.20); `.no-print` controls, buttons
 and inputs are left out; more than eight columns goes landscape. On a computer Print opens it in PdfView and the
 printer dialog; on an iPad the Share sheet. Email sends it from invoices@, to the filtered customer's invoice contact.
 

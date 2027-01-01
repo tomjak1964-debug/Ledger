@@ -7,8 +7,8 @@
 // It reads whatever the report shows (views/Reports.jsx wraps each in a ref):
 // stat tiles become a summary strip, each table a table, under its card's
 // heading when that differs from the report's title. Cells keep the screen's
-// alignment and weight — amounts right-aligned, totals and subtotals bold, a
-// shaded subtotal row shaded — and on-screen controls (.no-print, buttons,
+// alignment, indent and weight — amounts right-aligned, lines indented under
+// their heading, totals and subtotals bold, a shaded subtotal row shaded — and on-screen controls (.no-print, buttons,
 // inputs) are left out.
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -90,6 +90,12 @@ export async function reportPdf(root, { title, subtitle = "", filter = "", setti
       doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(...NAVY).text(heading, M, y + 4);
       y += 12;
     }
+    // Indented lines stay indented: a body cell padded further in than the
+    // table's plainest cell (the P&L's lines under their heading, a detail line
+    // under its group) keeps that step, scaled from screen px to the page.
+    const padOf = el => (parseFloat(getComputedStyle(el).paddingLeft) || 0) + (parseFloat(getComputedStyle(el).textIndent) || 0);
+    const bodyCells = [...table.tBodies].flatMap(b => [...b.rows].flatMap(r => [...r.cells]));
+    const basePad = bodyCells.length ? Math.min(...bodyCells.map(padOf)) : 0;
     autoTable(doc, {
       html: table, startY: y, margin: { top: TOP, bottom: BOTTOM, left: M, right: M },
       theme: "striped", showHead: "everyPage",
@@ -109,6 +115,8 @@ export async function reportPdf(root, { title, subtitle = "", filter = "", setti
         if (el.dataset.pdfFill) d.cell.styles.fillColor = hex(el.dataset.pdfFill);
         if (el.dataset.pdfText) d.cell.styles.textColor = hex(el.dataset.pdfText);
         if (d.section === "body") {
+          const extra = padOf(el) - basePad;
+          if (extra > 1 && d.cell.styles.halign !== "right") d.cell.styles.cellPadding = { top: 3.5, bottom: 3.5, left: 4 + extra * 0.9, right: 4 };
           if ((parseInt(cs.fontWeight, 10) || 400) >= 600) d.cell.styles.fontStyle = "bold";
           const tr = el.parentElement;
           if (tr && (tr.style.background || tr.style.backgroundColor) && !el.dataset.pdfFill) d.cell.styles.fillColor = GREY;

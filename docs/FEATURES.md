@@ -683,7 +683,7 @@ address split into street / city / state / ZIP (from the Address box's last line
 vendor ID as account number, amount. Anything a service would refuse — no Tax ID, a Tax ID without its dashes, an
 address it can't split — is listed under the report first. The services take your own CSV and save a column mapping,
 so the headers are plain names rather than one service's template) are the four reports under General Ledger / Financial Statements
-/ Accounts Payable in Reports. The old cash-basis P&L stays alongside. A number a document names that
+/ Accounts Payable in Reports. **Profit & Loss** opens the Income Statement (Rev 2.22) — one report, one profit figure; the old cash tally (`plCashBasis`) skipped journal entries, so it disagreed with the books by the line of credit's interest. **Cash Flow by Month** stays, labelled as a cash report. A number a document names that
 the chart lacks still reports, as "(not in chart)". `tools/sage-lists-sql.py` turns the Sage Vendor and
 Customer lists into the data fix that fills each contact's account, 1099 type and tax id.
 

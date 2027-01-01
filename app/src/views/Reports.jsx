@@ -9,7 +9,7 @@ import { money, fmtDate, todayISO, daysBetween, nameOf } from "../lib/helpers.js
 import { balance, invoiceStatus } from "../calc/ledger.js";
 import { rangeFor, defaultCustom } from "../lib/dateRanges.js";
 import {
-  plCashBasis, salesTaxReport, salesByCustomer, expensesByCategory, customerStatement,
+  salesTaxReport, salesByCustomer, expensesByCategory, customerStatement,
   agedReceivables, agedPayables, incomeExpenseByMonth, receiptGroups,
 } from "../calc/reports.js";
 import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui.jsx";
@@ -31,8 +31,12 @@ import { BankRegisterReport, OutstandingReport, CardStatementsReport, CardActivi
    the report is company-wide and a customer/vendor filter would misrepresent it
    (a P&L can't attribute overhead to one customer). */
 const REPORTS = {
-  pl: { label: "Profit & Loss", blurb: "Cash-basis income against expenses and bill payments.", party: null, Render: ProfitLoss },
-  ie: { label: "Cash Flow by Month", blurb: "Month-by-month cash in, cash out, and the net.", party: null, Render: IncomeExpense },
+  // Profit & Loss is the Income Statement under its other name — one report,
+  // one profit figure from the general ledger. (Until Rev 2.22 it was a
+  // separate cash tally that skipped journal entries, so it disagreed with the
+  // books by whatever was posted by hand or from a line-of-credit statement.)
+  pl: { label: "Profit & Loss", blurb: "The Income Statement under its other name: revenues, expenses and net income by account, from the general ledger.", party: null, Render: IncomeStatementReport },
+  ie: { label: "Cash Flow by Month", blurb: "Month-by-month cash in and out — customer receipts, expenses and bill payments. A cash report, not profit: for profit use Profit & Loss.", party: null, Render: IncomeExpense },
   ar: { label: "Aged Receivables", blurb: "What each customer owes, bucketed by how late it is.", party: "customer", asOf: true, Render: AgedReceivablesReport },
   customers: { label: "Sales by Customer", blurb: "Invoiced, collected, and still open — per customer.", party: "customer", Render: SalesByCustomer },
   receipts: { label: "Receipts Register", blurb: "Every payment received, by check or reference, with the invoices it covered.", party: "customer", Render: ReceiptsReport },
@@ -64,7 +68,7 @@ const CATEGORIES = [
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: [] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement, cash-basis profit and loss, and cash in versus cash out.", reports: ["bs", "is", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report) and cash in versus cash out.", reports: ["bs", "is", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements"] },
@@ -417,31 +421,6 @@ function IncomeExpense({ db, from, to, rangeLabel: label }) {
           </tbody></table>}
     </ReportCard>
   </>;
-}
-
-function ProfitLoss({ db, from, to, rangeLabel: label }) {
-  const r = plCashBasis(db, from, to);
-  const exportCSV = () => downloadCSV("profit-and-loss",
-    ["Line", "Amount"],
-    [["Income — payments received", r.income.toFixed(2)],
-    ...r.categories.map(([c, v]) => ["Expense — " + c, (-v).toFixed(2)]),
-    ["Vendor bill payments", (-r.billsPaid).toFixed(2)],
-    ["Net profit", r.net.toFixed(2)]], label);
-  return <ReportCard title="Profit & Loss (cash basis)" rangeLabel={label}
-    right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
-    <table><tbody>
-      <tr><td style={{ fontWeight: 600 }}>Income</td><td className="num" style={{ fontWeight: 600 }}>{money(r.income)}</td></tr>
-      <tr><td className="subtle" style={{ paddingLeft: 28 }}>Customer payments received</td><td className="num subtle">{money(r.income)}</td></tr>
-      <tr><td style={{ fontWeight: 600 }}>Expenses</td><td className="num" style={{ fontWeight: 600 }}>{money(r.totalOut)}</td></tr>
-      {r.categories.map(([c, v]) => <tr key={c}><td className="subtle" style={{ paddingLeft: 28 }}>{c}</td><td className="num subtle">{money(v)}</td></tr>)}
-      {r.billsPaid > 0 && <tr><td className="subtle" style={{ paddingLeft: 28 }}>Vendor bill payments</td><td className="num subtle">{money(r.billsPaid)}</td></tr>}
-      <tr><td style={{ fontWeight: 700, fontSize: 15, borderTop: "2px solid var(--ink)" }}>Net Profit</td>
-        <td className="num" style={{ fontWeight: 700, fontSize: 15, borderTop: "2px solid var(--ink)", color: r.net >= 0 ? "var(--pos)" : "var(--neg)" }}>{money(r.net)}</td></tr>
-    </tbody></table>
-    <div className="card-body subtle" style={{ paddingTop: 10 }}>
-      Cash basis: income counts payments when received; expenses count when logged / when bills are paid.
-    </div>
-  </ReportCard>;
 }
 
 function SalesTax({ db, from, to, partyId, rangeLabel: label }) {

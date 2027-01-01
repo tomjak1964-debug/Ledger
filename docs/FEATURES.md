@@ -675,13 +675,14 @@ the accounts in use) and `vendor1099()` (each 1099-NEC /
 1099-MISC vendor's cash payments in the year — bill payments plus expense entries payable to the
 vendor's name — with the year's limit from `ten99Limit(year)`: $600 through 2025, **$2,000 from 2026** (One Big
 Beautiful Bill Act; indexed for inflation from 2027 — add each year's figure to `TEN99_LIMITS` when the IRS publishes
-it); a 1099 vendor paid nothing in the year is left off, since no 1099 goes to them. The report's **IRIS CSV** (Rev
-2.21, `lib/iris.js`) downloads the vendors at or over the limit for e-filing at irs.gov/iris — one file per form
-(1099-NEC, 1099-MISC), a row per vendor: tax year, TIN type (EIN from `12-3456789`, SSN from `123-45-6789`) and TIN,
-name, address split into street / city / state / ZIP (from the Address box's last line, "City, ST 12345"), country,
-vendor ID as account number, amount. Anything IRIS would refuse — no Tax ID, a Tax ID without its dashes, an address it
-can't split — is listed under the report first. IRIS only accepts its own template, downloaded in the portal; the
-columns are named to be copied into it) are the four reports under General Ledger / Financial Statements
+it); a 1099 vendor paid nothing in the year is left off, since no 1099 goes to them. The report's **E-file CSV** (Rev
+2.21, `lib/ten99Csv.js`) downloads the vendors at or over the limit for a 1099 e-file service (TaxBandits, Avalara
+1099 / Track1099, Tax1099 — TMJ doesn't qualify for the IRS's own IRIS portal) — one file per form (1099-NEC,
+1099-MISC), a row per vendor: tax year, TIN type (EIN from `12-3456789`, SSN from `123-45-6789`) and TIN, name,
+address split into street / city / state / ZIP (from the Address box's last line, "City, ST 12345"), country, email,
+vendor ID as account number, amount. Anything a service would refuse — no Tax ID, a Tax ID without its dashes, an
+address it can't split — is listed under the report first. The services take your own CSV and save a column mapping,
+so the headers are plain names rather than one service's template) are the four reports under General Ledger / Financial Statements
 / Accounts Payable in Reports. The old cash-basis P&L stays alongside. A number a document names that
 the chart lacks still reports, as "(not in chart)". `tools/sage-lists-sql.py` turns the Sage Vendor and
 Customer lists into the data fix that fills each contact's account, 1099 type and tax id.

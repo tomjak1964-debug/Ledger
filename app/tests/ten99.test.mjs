@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ten99Limit, vendor1099 } from "../src/calc/gl.js";
-import { parseUSAddress, tinOf, irisExport, toCSV, IRIS_COLUMNS } from "../src/lib/iris.js";
+import { parseUSAddress, tinOf, ten99Export, toCSV, TEN99_COLUMNS } from "../src/lib/ten99Csv.js";
 import { pay, books } from "./helpers.mjs";
 
 test("1099 limit: $600 through 2025, $2,000 from 2026", () => {
@@ -45,17 +45,17 @@ test("tinOf: dashes tell EIN from SSN; bare digits are flagged", () => {
   assert.equal(tinOf("").ok, false);
 });
 
-test("IRIS export: only vendors at or over the limit, one file per form, problems named", () => {
+test("e-file export: only vendors at or over the limit, one file per form, problems named", () => {
   const db = books({ contacts: vendors, bills: [
     bill("a", "v1", 2500, "2026-03-01"), bill("b", "v2", 3000.5, "2026-04-01"),
     bill("c", "v3", 1999.99, "2026-05-01"), bill("d", "v4", 12000, "2026-06-01")] });
-  const x = irisExport(vendor1099(db, 2026));
+  const x = ten99Export(vendor1099(db, 2026));
   assert.deepEqual(x.nec.map(r => r[3]).sort(), ["Pat Welder", "Sparky Electric"]);
   assert.equal(x.nec.length, 2);
   assert.equal(x.misc.length, 1);
   const sparky = x.nec.find(r => r[3] === "Sparky Electric");
-  assert.deepEqual(sparky, ["2026", "EIN", "123456789", "Sparky Electric", "100 Main St", "Suite 2", "Troy", "MI", "48083", "US", "SPARKY", "2500.00"]);
-  assert.equal(sparky.length, IRIS_COLUMNS.nec.length);
+  assert.deepEqual(sparky, ["2026", "EIN", "123456789", "Sparky Electric", "100 Main St", "Suite 2", "Troy", "MI", "48083", "US", "", "SPARKY", "2500.00"]);
+  assert.equal(sparky.length, TEN99_COLUMNS.nec.length);
   assert.deepEqual(x.problems.map(p => p.name), ["Pat Welder"]);
   assert.match(x.problems[0].issues[0], /EIN/);
 });

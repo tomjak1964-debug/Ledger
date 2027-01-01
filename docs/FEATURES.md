@@ -1126,3 +1126,11 @@ import clears each against its bank line. Accounts default to 6000 / 6100 / the 
 days — and one in a locked month come in unticked. In the **statement import**, an unmatched payroll debit (`ADP TAX`,
 `WAGE PAY`, `PAYROLL`, not ADP's fees) can only be left for the payroll import — it can't be posted and no remembered
 rule applies to it (2026's ADP Tax went to 2380 that way; fixed by `data-fixes/2027-01-01_adp_payroll_taxes_to_expense`).
+
+**Comparative statements** (Rev 2.24, `incomeStatementColumns` / `monthColumns` / `yearEarlier` / `balanceSheetColumns`
+in `calc/gl.js`): the **Income Statement** (and Profit & Loss, the same report) has three layouts — *With year to date*
+(the range and the year to date, each with % of revenue), *vs prior year* (the same dates a year earlier, $ and %
+change) and *By month* (a column per month, cut to the range, and a total; wide, so its PDF goes landscape). The
+**Balance Sheet** has *As of* and *Beginning vs end of year* — the last fiscal year-end before the date beside it, and
+the change: the two columns Schedule L asks for. Both are titled with their basis ("Income Statement — Cash Basis"), as
+cash-basis statements should be. Excel exports follow the layout on screen.

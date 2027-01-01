@@ -6,7 +6,7 @@ import { emailFor, ccChoices } from "../lib/people.js";
 import PdfView from "../components/PdfView.jsx";
 import EmailModal from "../components/EmailModal.jsx";
 import { money, fmtDate, todayISO, daysBetween, nameOf } from "../lib/helpers.js";
-import { balance, invoiceStatus } from "../calc/ledger.js";
+import { balance, invoiceStatus, round2 } from "../calc/ledger.js";
 import { rangeFor, defaultCustom } from "../lib/dateRanges.js";
 import {
   salesTaxReport, salesByCustomer, expensesByCategory, customerStatement,
@@ -16,8 +16,8 @@ import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui
 import { supabase } from "../lib/supabaseClient.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
 import { ten99Export, TEN99_COLUMNS, toCSV } from "../lib/ten99Csv.js";
-import { generalLedger, trialBalance, incomeStatement, balanceSheet, vendor1099, ledgerAccounts } from "../calc/gl.js";
-import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel } from "../calc/accounts.js";
+import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
+import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel, accountSettings } from "../calc/accounts.js";
 import { reconcileState } from "../calc/bankRecon.js";
 import FilterBar, { rangeLabel } from "../components/FilterBar.jsx";
 import { downloadCSV, ReportCard } from "../components/reportKit.jsx";
@@ -170,7 +170,7 @@ export default function ReportsView({ db, toast, reportRequest }) {
           {rpt.asOf && <p className="subtle no-print" style={{ margin: "-6px 0 14px" }}>
             Aging is calculated as of the end of the selected range ({fmtDate(asOf)}).
           </p>}
-          <div ref={reportRef}><rpt.Render db={db} from={from} to={to} asOf={asOf} partyId={partyId} rangeLabel={headLabel} partyLine={partyLine} /></div>
+          <div ref={reportRef}><rpt.Render db={db} from={from} to={to} asOf={asOf} partyId={partyId} rangeLabel={headLabel} partyLine={partyLine} rpt={rpt} /></div>
         </>}
     </div>
     {pdfView && <PdfView blob={pdfView.blob} filename={pdfView.filename} autoPrint onClose={() => setPdfView(null)} />}
@@ -625,35 +625,57 @@ function TrialBalanceReport({ db, asOf }) {
 /* ---------- Balance Sheet ----------
    As of the end of the range. Current Assets, Property and Equipment, Total
    Assets; Current and Long-Term Liabilities; Capital with the equity accounts,
-   Retained Earnings and the year's Net Income not yet closed. */
+   Retained Earnings and the year's Net Income not yet closed. "Beginning vs
+   end of year" puts the last fiscal year-end beside it, with the change — the
+   two columns Schedule L of the return asks for. */
+const basisTitle = (db, name) => name + (isCashBasis(db.settings) ? " — Cash Basis" : " — Accrual Basis");
+function fiscalYearStartBefore(db, asOf) {
+  const m = accountSettings(db.settings).fiscalYearEndMonth || 12;
+  let y = Number(asOf.slice(0, 4));
+  const endOf = yy => new Date(Date.UTC(yy, m, 0)).toISOString().slice(0, 10);
+  while (endOf(y) >= asOf) y--;
+  return endOf(y);
+}
 export function BalanceSheetReport({ db, asOf }) {
-  const r = balanceSheet(db, asOf);
-  const line = (name, v, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
+  const [layout, setLayout] = useState("single");
+  const dates = layout === "compare" ? [fiscalYearStartBefore(db, asOf), asOf] : [asOf];
+  const r = balanceSheetColumns(db, dates);
+  const n = dates.length, change = n === 2;
+  const cells = (vals, opts = {}) => [...vals, ...(change ? [round2(vals[1] - vals[0])] : [])].map((v, i) =>
+    <td key={i} className={"num" + (change && i === 2 ? " subtle" : "")} style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v)}</td>);
+  const line = (name, vals, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
     <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>{name}</td>
-    <td className="num" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v)}</td>
+    {cells(vals, opts)}
   </tr>;
-  const heading = (title, big) => <tr key={"h" + title}><td colSpan={2} style={{ fontWeight: 700, paddingTop: big ? 18 : 12, ...(big ? { textTransform: "uppercase", letterSpacing: ".04em" } : {}) }}>{title}</td></tr>;
+  const width = 1 + n + (change ? 1 : 0);
+  const heading = (title, big) => <tr key={"h" + title}><td colSpan={width} style={{ fontWeight: 700, paddingTop: big ? 18 : 12, ...(big ? { textTransform: "uppercase", letterSpacing: ".04em" } : {}) }}>{title}</td></tr>;
   const section = sec => [
     heading(sec.label),
-    ...sec.rows.map(x => line(x.account.name || x.account.number, x.amount, { indent: true, key: x.account.number })),
+    ...sec.rows.map(x => line(x.account.name || x.account.number, x.amounts, { indent: true, key: x.account.number })),
     ...(sec.key === "capital" ? [line("Net Income", r.netIncome, { indent: true, key: "net" })] : []),
-    line("Total " + sec.label, sec.key === "capital" ? r.totalCapital : sec.total, { bold: true, indent: true }),
+    line("Total " + sec.label, sec.key === "capital" ? r.totalCapital : sec.totals, { bold: true, indent: true }),
   ];
   const by = side => r.sections.filter(s => s.side === side);
-  const exportCSV = () => downloadCSV("balance-sheet", ["Line", "Amount"], [
-    ["ASSETS"], ...by("assets").flatMap(s => [[s.label], ...s.rows.map(x => [x.account.name, x.amount.toFixed(2)]), ["Total " + s.label, s.total.toFixed(2)]]),
-    ["Total Assets", r.totalAssets.toFixed(2)],
-    ["LIABILITIES AND CAPITAL"], ...by("liabilities").flatMap(s => [[s.label], ...s.rows.map(x => [x.account.name, x.amount.toFixed(2)]), ["Total " + s.label, s.total.toFixed(2)]]),
-    ["Total Liabilities", r.totalLiabilities.toFixed(2)],
-    ...by("capital").flatMap(s => [[s.label], ...s.rows.map(x => [x.account.name, x.amount.toFixed(2)]), ["Net Income", r.netIncome.toFixed(2)], ["Total Capital", r.totalCapital.toFixed(2)]]),
-    ["Total Liabilities & Capital", r.totalLiabCap.toFixed(2)]]);
-  const empty = r.sections.every(s => !s.rows.length) && Math.abs(r.netIncome) < 0.005;
-  return <ReportCard title={"Balance Sheet" + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={"As of " + fmtDate(asOf)}
-    right={<><span className={"badge " + (r.balanced ? "green" : "red")}><span className="dot"></span>{r.balanced ? "In balance" : "Out of balance"}</span>
+  const fmtRow = vals => [...vals, ...(change ? [round2(vals[1] - vals[0])] : [])].map(v => v.toFixed(2));
+  const exportCSV = () => downloadCSV("balance-sheet", ["Line", ...dates.map(fmtDate), ...(change ? ["Change"] : [])], [
+    ["ASSETS"], ...by("assets").flatMap(s => [[s.label], ...s.rows.map(x => [x.account.name, ...fmtRow(x.amounts)]), ["Total " + s.label, ...fmtRow(s.totals)]]),
+    ["Total Assets", ...fmtRow(r.totalAssets)],
+    ["LIABILITIES AND CAPITAL"], ...by("liabilities").flatMap(s => [[s.label], ...s.rows.map(x => [x.account.name, ...fmtRow(x.amounts)]), ["Total " + s.label, ...fmtRow(s.totals)]]),
+    ["Total Liabilities", ...fmtRow(r.totalLiabilities)],
+    ...by("capital").flatMap(s => [[s.label], ...s.rows.map(x => [x.account.name, ...fmtRow(x.amounts)]), ["Net Income", ...fmtRow(r.netIncome)], ["Total Capital", ...fmtRow(r.totalCapital)]]),
+    ["Total Liabilities & Capital", ...fmtRow(r.totalLiabCap)]]);
+  const empty = r.sections.every(s => !s.rows.length) && r.netIncome.every(v => Math.abs(v) < 0.005);
+  return <ReportCard title={basisTitle(db, "Balance Sheet") + (db.settings.company ? " — " + db.settings.company : "")}
+    rangeLabel={change ? `${fmtDate(dates[0])} and ${fmtDate(dates[1])}` : "As of " + fmtDate(asOf)}
+    right={<><div className="pill-tabs no-print">
+        <button className={layout === "single" ? "on" : ""} onClick={() => setLayout("single")}>As of</button>
+        <button className={layout === "compare" ? "on" : ""} onClick={() => setLayout("compare")}>Beginning vs end of year</button>
+      </div>
+      <span className={"badge " + (r.balanced ? "green" : "red")}><span className="dot"></span>{r.balanced ? "In balance" : "Out of balance"}</span>
       <button className="btn sm no-print" onClick={exportCSV}>Export Excel</button></>}>
     {empty
       ? <Empty icon={ICONS.reports} title="Nothing posted yet" msg="The balance sheet fills in as invoices, bills, expenses, payments and journal entries are entered." />
-      : <table><thead><tr><th></th><th className="num">{fmtDate(asOf)}</th></tr></thead>
+      : <table><thead><tr><th></th>{dates.map(d => <th key={d} className="num">{fmtDate(d)}</th>)}{change && <th className="num">Change</th>}</tr></thead>
         <tbody>
           {heading("Assets", true)}
           {by("assets").flatMap(section)}
@@ -665,6 +687,7 @@ export function BalanceSheetReport({ db, asOf }) {
           {line("Total Liabilities & Capital", r.totalLiabCap, { bold: true, top: true })}
         </tbody></table>}
     <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      {change ? `The first column is the last fiscal year-end before ${fmtDate(asOf)} — the beginning of the year, as on Schedule L of the return. ` : ""}
       Each fiscal year's income, cost of sales, expenses and distributions close into Retained Earnings on the year-end date (Settings → Accounts); Net Income is what the current year has earned since. {basisLabel(db.settings)}{isCashBasis(db.settings) ? " — open invoices and bills are not on the sheet; see Aged Receivables and Aged Payables for those" : ""}. For management purposes only.
     </div>
   </ReportCard>;
@@ -672,37 +695,63 @@ export function BalanceSheetReport({ db, asOf }) {
 
 /* ---------- Income Statement (standard layout) ----------
    Revenues, Cost of Sales, Gross Profit, Expenses, Net Income — every income,
-   cost and expense account in the chart, zeros included, for the selected range
-   and the year to date at its end, each with its share of total revenues. */
-function IncomeStatementReport({ db, from, to, rangeLabel: label }) {
-  const r = incomeStatement(db, from, to);
+   cost and expense account with anything in it. Three layouts: the range with
+   the year to date at its end (each with its share of revenue); the range
+   against the same dates a year earlier, with the change; and month by month
+   with a total. Titled with its basis ("— Cash Basis"), as cash-basis
+   statements should be. */
+function IncomeStatementReport({ db, from, to, rangeLabel: label, rpt }) {
+  const [layout, setLayout] = useState("ytd");
+  const end = to || todayISO(), start = from || end.slice(0, 4) + "-01-01";
+  const ytdFrom = end.slice(0, 4) + "-01-01";
+  const cols = layout === "prior"
+    ? [{ key: "cur", label, from: start, to: end }, { key: "prior", label: `${fmtDate(yearEarlier(start))} – ${fmtDate(yearEarlier(end))}`, from: yearEarlier(start), to: yearEarlier(end) }]
+    : layout === "months" ? [...monthColumns(start, end), { key: "total", label: "Total", from: start, to: end }]
+      : [{ key: "cur", label, from: start, to: end }, { key: "ytd", label: `${fmtDate(ytdFrom)} – ${fmtDate(end)}`, from: ytdFrom, to: end }];
+  const r = incomeStatementColumns(db, cols);
+  const pctOf = (v, base) => (Math.abs(base) > 0.005 ? (v / base) * 100 : 0);
   const pct = v => (Math.abs(v) < 0.005 ? "0.00" : v.toFixed(2));
-  const line = (name, v, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
+  // What each row shows after its label, per layout.
+  const valuesOf = vals => layout === "ytd"
+    ? [money(vals[0]), pct(pctOf(vals[0], r.totRev[0])), money(vals[1]), pct(pctOf(vals[1], r.totRev[1]))]
+    : layout === "prior"
+      ? [money(vals[0]), money(vals[1]), money(round2(vals[0] - vals[1])), Math.abs(vals[1]) > 0.005 ? pct(((vals[0] - vals[1]) / Math.abs(vals[1])) * 100) : "—"]
+      : vals.map(money);
+  const rawOf = vals => layout === "ytd"
+    ? [vals[0].toFixed(2), pct(pctOf(vals[0], r.totRev[0])), vals[1].toFixed(2), pct(pctOf(vals[1], r.totRev[1]))]
+    : layout === "prior"
+      ? [vals[0].toFixed(2), vals[1].toFixed(2), round2(vals[0] - vals[1]).toFixed(2), Math.abs(vals[1]) > 0.005 ? pct(((vals[0] - vals[1]) / Math.abs(vals[1])) * 100) : ""]
+      : vals.map(v => v.toFixed(2));
+  const heads = layout === "ytd" ? [cols[0].label, "%", cols[1].label, "%"]
+    : layout === "prior" ? [cols[0].label, cols[1].label, "$ Change", "% Change"] : cols.map(c => c.label);
+  const muted = i => (layout === "ytd" && (i === 1 || i === 3)) || (layout === "prior" && i >= 2) || (layout === "months" && false);
+  const line = (name, vals, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
     <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>{name}</td>
-    <td className="num" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v.period)}</td>
-    <td className="num subtle" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{pct(r.pct.period(v.period))}</td>
-    <td className="num" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v.ytd)}</td>
-    <td className="num subtle" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{pct(r.pct.ytd(v.ytd))}</td>
+    {valuesOf(vals).map((v, i) => <td key={i} className={"num" + (muted(i) ? " subtle" : "")} style={{ ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}),
+      ...(layout === "months" && i === cols.length - 1 ? { fontWeight: 700 } : {}) }}>{v}</td>)}
   </tr>;
   const section = (title, rows, total, totalLabel) => [
-    <tr key={title}><td colSpan={5} style={{ fontWeight: 700, paddingTop: 16 }}>{title}</td></tr>,
-    ...rows.map(x => line(x.account.name || x.account.number, x, { indent: true, key: x.account.number })),
+    <tr key={title}><td colSpan={heads.length + 1} style={{ fontWeight: 700, paddingTop: 16 }}>{title}</td></tr>,
+    ...rows.map(x => line(x.account.name || x.account.number, x.values, { indent: true, key: x.account.number })),
     line(totalLabel, total, { bold: true, indent: true }),
   ];
-  const exportCSV = () => downloadCSV("income-statement", ["Line", "Range", "% of Revenue", "Year to Date", "% of Revenue"],
-    [["Revenues"], ...r.revenues.map(x => [x.account.name, x.period.toFixed(2), pct(r.pct.period(x.period)), x.ytd.toFixed(2), pct(r.pct.ytd(x.ytd))]),
-     ["Total Revenues", r.totRev.period.toFixed(2), "", r.totRev.ytd.toFixed(2), ""],
-     ["Cost of Sales"], ...r.cos.map(x => [x.account.name, x.period.toFixed(2), pct(r.pct.period(x.period)), x.ytd.toFixed(2), pct(r.pct.ytd(x.ytd))]),
-     ["Total Cost of Sales", r.totCos.period.toFixed(2), "", r.totCos.ytd.toFixed(2), ""],
-     ["Gross Profit", r.gross.period.toFixed(2), pct(r.pct.period(r.gross.period)), r.gross.ytd.toFixed(2), pct(r.pct.ytd(r.gross.ytd))],
-     ["Expenses"], ...r.expenses.map(x => [x.account.name, x.period.toFixed(2), pct(r.pct.period(x.period)), x.ytd.toFixed(2), pct(r.pct.ytd(x.ytd))]),
-     ["Total Expenses", r.totExp.period.toFixed(2), "", r.totExp.ytd.toFixed(2), ""],
-     ["Net Income", r.net.period.toFixed(2), pct(r.pct.period(r.net.period)), r.net.ytd.toFixed(2), pct(r.pct.ytd(r.net.ytd))]], label);
-  const ytdLabel = r.ytdFrom ? `${fmtDate(r.ytdFrom)} – ${fmtDate(r.end)}` : "Year to date";
-  return <ReportCard title={"Income Statement" + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={label}
-    right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
+  const exportCSV = () => downloadCSV(layout === "months" ? "income-statement-by-month" : layout === "prior" ? "income-statement-vs-prior-year" : "income-statement", ["Line", ...heads], [
+    ["Revenues"], ...r.revenues.map(x => [x.account.name, ...rawOf(x.values)]), ["Total Revenues", ...rawOf(r.totRev)],
+    ["Cost of Sales"], ...r.cos.map(x => [x.account.name, ...rawOf(x.values)]), ["Total Cost of Sales", ...rawOf(r.totCos)],
+    ["Gross Profit", ...rawOf(r.gross)],
+    ["Expenses"], ...r.expenses.map(x => [x.account.name, ...rawOf(x.values)]), ["Total Expenses", ...rawOf(r.totExp)],
+    ["Net Income", ...rawOf(r.net)]], label);
+  const name = rpt?.label === "Profit & Loss" ? "Profit & Loss" : "Income Statement";
+  return <ReportCard title={basisTitle(db, name) + (db.settings.company ? " — " + db.settings.company : "")}
+    rangeLabel={layout === "prior" ? `${label} vs ${cols[1].label}` : label}
+    right={<><div className="pill-tabs no-print">
+        <button className={layout === "ytd" ? "on" : ""} onClick={() => setLayout("ytd")}>With year to date</button>
+        <button className={layout === "prior" ? "on" : ""} onClick={() => setLayout("prior")}>vs prior year</button>
+        <button className={layout === "months" ? "on" : ""} onClick={() => setLayout("months")}>By month</button>
+      </div>
+      <button className="btn sm no-print" onClick={exportCSV}>Export Excel</button></>}>
     {!chartLoaded(db) && <div className="card-body subtle" style={{ paddingBottom: 0 }}>Reading the built-in TMJ chart. Load it under System → Chart of Accounts to rename accounts or add your own.</div>}
-    <table><thead><tr><th></th><th className="num">{label}</th><th className="num">%</th><th className="num">{ytdLabel}</th><th className="num">%</th></tr></thead>
+    <table><thead><tr><th></th>{heads.map((h, i) => <th key={i} className="num">{h}</th>)}</tr></thead>
       <tbody>
         {section("Revenues", r.revenues, r.totRev, "Total Revenues")}
         {section("Cost of Sales", r.cos, r.totCos, "Total Cost of Sales")}
@@ -714,7 +763,8 @@ function IncomeStatementReport({ db, from, to, rangeLabel: label }) {
       {isCashBasis(db.settings)
         ? "Cash basis: revenue counts when a receipt is recorded and an expense when a bill is paid, posted to the accounts on the documents (or the customer's / vendor's default), plus expense entries and any journal entries booked by hand. "
         : "Accrual basis: invoices count when issued and bills when entered, posted to the accounts on the documents (or the customer's / vendor's default), plus any journal entries booked by hand. "}
-      An account with nothing in either column is left off. Percentages are of total revenues. The basis is set under Settings → Accounts.
+      {layout === "ytd" ? "Percentages are of total revenues. " : layout === "prior" ? "% Change is against the prior year's figure. " : ""}
+      An account with nothing in any column is left off. The basis is set under Settings → Accounts.
     </div>
   </ReportCard>;
 }

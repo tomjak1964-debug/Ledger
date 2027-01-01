@@ -294,6 +294,7 @@ What's built, one line each; the detail of every entry is in **`docs/FEATURES.md
 - Every page of a proposal or quote has its footer
 - Sortable lists
 - The audit trail is written by the database
+- Comparative statements
 - Payroll comes in from ADP
 - Not built (candidates for next work)
 

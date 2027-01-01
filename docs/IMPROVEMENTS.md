@@ -14,7 +14,7 @@ list, not the conversation.
       parsers (PNC checking, PNC line of credit, card), aging. Runs with `npm test`.
 
 ## 2. Save time each month
-- [ ] **Payroll import (ADP)** — unblocked 2027-01-01: Tom sent ADP's *Payroll Summary* (xlsx; one row per check
+- [x] **Payroll import (ADP)** (Rev 2.23; Journal Entries → Import Payroll) — unblocked 2027-01-01: Tom sent ADP's *Payroll Summary* (xlsx; one row per check
       date: Total Paid, Tax Withheld, Deductions, Net Pay, Employer Liability, Total Expenses). Each payroll is two
       bank debits — *Wage Pay* (net) and *ADP Tax* (withheld + employer). Import should book gross to 6000 and the
       employer share to 6100 and match the two bank lines. The 2026 *ADP Tax* debits were posted to 2380 Income Taxes
@@ -43,7 +43,7 @@ list, not the conversation.
 
 ## 6. Premier reporting — Tier 1 (agreed 2027-01-01, from `docs/RESEARCH-reports-and-features.md`)
 What the tax return needs and an audit looks at. Work in this order.
-- [ ] **Audit trail that can't be bypassed** — database triggers on every money table (invoices, bills, payments,
+- [x] **Audit trail that can't be bypassed** (Rev 2.23, migration 047; Reports → Company → Audit Trail) — database triggers on every money table (invoices, bills, payments,
       expenses, journal entries, accounts, reconciliations, card / loan statements) recording who, when and old → new;
       an **Audit Trail report** (date / user / document filters, Excel, PDF); changes to a locked period flagged.
       Migration on the NUC (backup first). Replaces today's deletions-only `audit_log`.

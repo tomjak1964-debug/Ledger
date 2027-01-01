@@ -293,6 +293,74 @@ export function incomeStatement(db, from, to) {
   return { revenues, cos, expenses, totRev, totCos, totExp, gross, net, ytdFrom, end, pct: { period: v => pct(v, totRev.period), ytd: v => pct(v, totRev.ytd) } };
 }
 
+// The income statement in any columns: [{ key, label, from, to }] → each section's rows with one value per
+// column, the totals, gross profit and net income per column. An account with nothing in any column is left off.
+// Used for the comparative layouts — this period against the same period last year, and month by month.
+export function incomeStatementColumns(db, cols) {
+  const entries = journal(db, { close: false });
+  const chart = ledgerAccounts(db, entries).filter(a => ["income", "cos", "expense"].includes(TYPE_GROUP[a.type]) && a.active !== false);
+  const sums = cols.map(c => {
+    const m = new Map();
+    entries.forEach(e => { if (inRange(e.date, c.from, c.to)) e.lines.forEach(l => {
+      const k = String(l.account), at = m.get(k) || { d: 0, c: 0 }; at.d += l.debit; at.c += l.credit; m.set(k, at);
+    }); });
+    return m;
+  });
+  const value = (a, i) => { const x = sums[i].get(String(a.number)); return x ? round2(signed(a.type, x.d, x.c)) : 0; };
+  const section = group => chart.filter(a => TYPE_GROUP[a.type] === group)
+    .map(a => ({ account: a, values: cols.map((_, i) => value(a, i)) }))
+    .filter(r => r.values.some(v => Math.abs(v) > 0.005));
+  const revenues = section("income"), cos = section("cos"), expenses = section("expense");
+  const tot = rows => cols.map((_, i) => round2(sum(rows, r => r.values[i])));
+  const totRev = tot(revenues), totCos = tot(cos), totExp = tot(expenses);
+  const gross = cols.map((_, i) => round2(totRev[i] - totCos[i]));
+  const net = cols.map((_, i) => round2(gross[i] - totExp[i]));
+  return { cols, revenues, cos, expenses, totRev, totCos, totExp, gross, net };
+}
+
+// The months a range covers, as income-statement columns: Jan 1 – Mar 15 → Jan, Feb, Mar (to the 15th).
+export function monthColumns(from, to) {
+  const out = [];
+  if (!from || !to || from > to) return out;
+  let y = Number(from.slice(0, 4)), m = Number(from.slice(5, 7));
+  while (out.length < 36) {
+    const first = `${y}-${String(m).padStart(2, "0")}-01`;
+    const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    out.push({ key: first.slice(0, 7), label: new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" }),
+      from: first < from ? from : first, to: last > to ? to : last });
+    if (last >= to) break;
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+// The same dates a year earlier (Feb 29 → Feb 28).
+export function yearEarlier(iso) {
+  if (!iso) return iso;
+  const y = Number(iso.slice(0, 4)) - 1, md = iso.slice(5);
+  return md === "02-29" ? `${y}-02-28` : `${y}-${md}`;
+}
+
+// Balance sheets side by side — [asOf, asOf, …] → one row per account with an amount per date (Schedule L wants
+// the beginning and the end of the year). Sections, totals and net income per date.
+export function balanceSheetColumns(db, dates) {
+  const sheets = dates.map(d => balanceSheet(db, d));
+  const chartOrder = new Map(ledgerAccounts(db, journal(db)).map((a, i) => [String(a.number), i]));
+  const sections = BALANCE_SHEET_SECTIONS.map((sec, si) => {
+    const byAcct = new Map();
+    sheets.forEach((sh, i) => sh.sections[si].rows.forEach(r => {
+      const k = String(r.account.number);
+      if (!byAcct.has(k)) byAcct.set(k, { account: r.account, amounts: dates.map(() => 0) });
+      byAcct.get(k).amounts[i] = r.amount;
+    }));
+    const order = [...byAcct.values()].sort((a, b) => (chartOrder.get(String(a.account.number)) ?? 1e9) - (chartOrder.get(String(b.account.number)) ?? 1e9));
+    return { ...sec, rows: order, totals: sheets.map(sh => sh.sections[si].total) };
+  });
+  const pick = k => sheets.map(sh => sh[k]);
+  return { dates, sections, totalAssets: pick("totalAssets"), totalLiabilities: pick("totalLiabilities"), totalCapital: pick("totalCapital"),
+    totalLiabCap: pick("totalLiabCap"), netIncome: pick("netIncome"), balanced: sheets.every(sh => sh.balanced) };
+}
+
 // Balance sheet as of a date, in the Sage layout: Current Assets · Property and
 // Equipment · Total Assets; Current Liabilities · Long-Term Liabilities · Total
 // Liabilities; Capital — the equity accounts, Retained Earnings as closed, and

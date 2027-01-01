@@ -278,7 +278,22 @@ function PayBillsModal({ db, actions, toast, onClose }) {
   // amount + discount settles it.
   const updDiscount = (i, v) => setRows(rs => rs.map((r, x) => x === i
     ? { ...r, discount: v, amount: round2(Math.max(0, billBalance(r.bill) - (Number(v) || 0))), sel: true } : r));
-  const setAll = (s) => setRows(rs => rs.map(r => ({ ...r, sel: s })));
+  // Narrow the list to one vendor, or to the bills that are costs of one
+  // customer's jobs (the bill's job, or any line's). Select / Deselect all act
+  // on what's shown; a bill ticked and then filtered out is still paid, and the
+  // note under the table says so.
+  const [vendorF, setVendorF] = useState("");
+  const [customerF, setCustomerF] = useState("");
+  const custOfJob = id => db.salesOrders.find(so => so.id === id)?.customerId || "";
+  const customersOf = b => new Set([b.salesOrderId, ...(b.lines || []).map(l => l.salesOrderId)].filter(Boolean).map(custOfJob).filter(Boolean));
+  const billVendors = [...new Set(openBills.map(b => b.vendorId).filter(Boolean))]
+    .map(id => ({ id, name: nameOf(db, id) })).sort((a, b) => a.name.localeCompare(b.name));
+  const billCustomers = [...new Set(openBills.flatMap(b => [...customersOf(b)]))]
+    .map(id => ({ id, name: nameOf(db, id) })).sort((a, b) => a.name.localeCompare(b.name));
+  const shows = r => (!vendorF || r.bill.vendorId === vendorF) && (!customerF || customersOf(r.bill).has(customerF));
+  const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => shows(r));
+  const hiddenTicked = rows.filter(r => r.sel && !shows(r)).length;
+  const setAll = (s) => setRows(rs => rs.map(r => shows(r) ? { ...r, sel: s } : r));
   // One method for everything ticked, in one go.
   const setSelMethod = (m) => setRows(rs => rs.map(r => r.sel ? { ...r, method: m } : r));
   // Changing a row's method moves that vendor's other ticked rows with it —
@@ -444,11 +459,21 @@ function PayBillsModal({ db, actions, toast, onClose }) {
       <span className="subtle">Tick the bills this run pays. Lower a Pay Amount to part-pay a bill; the rest stays open.{partCount ? ` · ${partCount} part-paid` : ""}</span>
       {untaken.length > 0 && <button className="btn sm" onClick={takeAllDiscounts}>
         Take {untaken.length} available discount{untaken.length === 1 ? "" : "s"} · {money(sum(untaken, o => o.amount))}</button>}
-      <button className="btn sm" style={{ marginLeft: "auto" }} disabled={rows.every(r => r.sel)} onClick={() => setAll(true)}>Select all</button>
-      <button className="btn sm" disabled={!rows.some(r => r.sel)} onClick={() => setAll(false)}>Deselect all</button>
+      <button className="btn sm" style={{ marginLeft: "auto" }} disabled={shown.every(({ r }) => r.sel)} onClick={() => setAll(true)}>Select all</button>
+      <button className="btn sm" disabled={!shown.some(({ r }) => r.sel)} onClick={() => setAll(false)}>Deselect all</button>
+    </div>
+    <div className="toolbar" style={{ marginBottom: 8 }}>
+      <select className="select" style={{ maxWidth: 240 }} value={vendorF} onChange={e => setVendorF(e.target.value)} aria-label="Filter by vendor">
+        <option value="">All vendors</option>{billVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+      <select className="select" style={{ maxWidth: 240 }} value={customerF} onChange={e => setCustomerF(e.target.value)} aria-label="Filter by customer"
+        title="Bills that are costs of this customer's jobs" disabled={billCustomers.length === 0}>
+        <option value="">All customers</option>{billCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      {(vendorF || customerF) && <button className="btn sm ghost" onClick={() => { setVendorF(""); setCustomerF(""); }}>Clear filter</button>}
+      <span className="subtle">Showing {shown.length} of {rows.length} open bill{rows.length === 1 ? "" : "s"}</span>
     </div>
     <table><thead><tr><th></th><th>Vendor</th><th>Bill / Ref</th><th>Due</th><th className="num">Balance</th><th className="num">Discount</th><th className="num">Pay Amount</th><th className="num">Left open</th><th>Method</th><th>Check # / Ref</th></tr></thead>
-      <tbody>{rows.map((r, i) => {
+      <tbody>{shown.length === 0 && <tr><td colSpan={10} className="subtle" style={{ textAlign: "center", padding: 16 }}>No open bills match the filter.</td></tr>}
+        {shown.map(({ r, i }) => {
         const bal = billBalance(r.bill);
         const fit = applyAgainst(bal, r.amount, r.discount);
         return <tr key={r.bill.id}>
@@ -481,6 +506,8 @@ function PayBillsModal({ db, actions, toast, onClose }) {
             onChange={e => { const v = e.target.value; setRefs(p => ({ ...p, [keyOf(r)]: v })); if (!r.sel) upd(i, { sel: true }); }} /></td>
         </tr>;
       })}</tbody></table>
+    {hiddenTicked > 0 && <p className="subtle" style={{ margin: "10px 0 0", color: "var(--warn)" }}>
+      {hiddenTicked} ticked bill{hiddenTicked === 1 ? " is" : "s are"} hidden by the filter and will still be paid.</p>}
     {mixed.length > 0 && <div style={{ margin: "10px 0 0", padding: "10px 12px", background: "var(--warn-wash)", borderRadius: 9 }}>
       <b>Check the methods:</b> {mixed.join("; ")}. If that's not intended, change the odd one out before recording.</div>}
     <div style={{ margin: "10px 0 0", fontWeight: 600 }}>This run: {checkCount > 0 ? `${checkCount} check${checkCount > 1 ? "s" : ""} to print (${runRefs.map(r => "#" + r).join(", ")})` : "no checks"}

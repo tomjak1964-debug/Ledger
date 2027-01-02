@@ -304,6 +304,7 @@ What's built, one line each; the detail of every entry is in **`docs/FEATURES.md
 - Profit by customer
 - Book-to-tax adjustments
 - Accountant access
+- Receipt photos
 - Payroll comes in from ADP
 - Not built (candidates for next work)
 

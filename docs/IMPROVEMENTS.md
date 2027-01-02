@@ -77,8 +77,8 @@ What a premier package is expected to have. Work in this order.
 - [x] **Payroll import (ADP)** (Rev 2.23 — see section 2) and **Payroll Summary** (Rev 2.28).
 
 ## 8. Tier 3 — nice to have (started 2027-01-02)
-- [ ] **Faster loading** — every page but the dashboard loads as its own chunk when first opened (Rev 2.34).
-- [ ] **Receipt photos** — take a photo with the phone's camera straight onto an expense or bill.
+- [x] **Faster loading** (Rev 2.34) — every page but the dashboard loads as its own chunk when first opened (Rev 2.34).
+- [ ] **Receipt photos** (Rev 2.35) — take a photo with the phone's camera straight onto an expense or bill.
 - [ ] **Bill approvals** — bills over an amount need an admin's approval before Pay Bills will pay them.
 - [ ] **Scheduled report emails** — needs a timer on the NUC (HomeServer session) and a server-side report; ask Tom.
 - [ ] **Customer payment portal / online invoice payment** — needs a payment processor account (e.g. Stripe); ask Tom.

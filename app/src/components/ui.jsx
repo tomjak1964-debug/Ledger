@@ -121,6 +121,7 @@ export const ICONS = {
   plus: "M12 5v14M5 12h14", search: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.35-4.35",
   print: "M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z",
   download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+  camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
   view: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12zM12 15a3 3 0 100-6 3 3 0 000 6z",
   arrow: "M9 6l6 6-6 6", back: "M15 18l-6-6 6-6", trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
   x: "M18 6L6 18M6 6l12 12", menu: "M3 12h18M3 6h18M3 18h18", edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z",

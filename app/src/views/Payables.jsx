@@ -91,10 +91,16 @@ export default function PayablesView({ db, actions, toast, readOnly, go, editReq
     if (rec && !readOnly) setEdit(withLines(rec));
     clearEditRequest?.();
   }, [editRequest]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [billFiles, setBillFiles] = useState([]);
   const save = async (draft) => {
     const { _copyOf, ...bill } = draft;   // _copyOf only names the original for the toast
     const saved = await actions.saveBill(bill);
-    if (saved) { setEdit(null); toast(_copyOf ? `Copied ${_copyOf} to ${saved.number}` : "Bill saved"); }
+    if (!saved) return;
+    // Files picked before a new bill was saved (Attachments' pending mode) go up now it has an id.
+    let n = 0;
+    for (const f of billFiles) if (await actions.uploadAttachment("bill", saved.id, f)) n++;
+    setBillFiles([]); setEdit(null);
+    toast((_copyOf ? `Copied ${_copyOf} to ${saved.number}` : "Bill saved") + (n ? ` with ${n} attachment${n === 1 ? "" : "s"}` : ""));
   };
   const del = async (id) => {
     if (!confirm("Delete this bill?")) return;
@@ -172,8 +178,8 @@ export default function PayablesView({ db, actions, toast, readOnly, go, editReq
       const dup = db.bills.find(x => x.id !== edit.id && x.vendorId === edit.vendorId
         && (x.ref || "").trim().toLowerCase() === refTrim.toLowerCase());
       const err = !edit.vendorId ? "Select a vendor." : !refTrim ? "Vendor invoice # (Ref) is required." : dup ? `Already entered as ${dup.number} for this vendor.` : "";
-      return <Modal wide title={edit._copyOf ? "Copy of " + edit._copyOf : edit._new ? "New Vendor Bill" : "Edit " + edit.number} onClose={() => setEdit(null)}
-      foot={<><button className="btn" onClick={() => setEdit(null)}>Cancel</button>
+      return <Modal wide title={edit._copyOf ? "Copy of " + edit._copyOf : edit._new ? "New Vendor Bill" : "Edit " + edit.number} onClose={() => { setEdit(null); setBillFiles([]); }}
+      foot={<><button className="btn" onClick={() => { setEdit(null); setBillFiles([]); }}>Cancel</button>
         <button className="btn primary" disabled={!!err} onClick={() => save(edit)}>Save Bill</button></>}>
       <div className="row" data-editing="1">
         <Field label="Vendor" hint={edit.vendorId ? termsLabelFor(db, edit.vendorId) : undefined}>
@@ -195,9 +201,10 @@ export default function PayablesView({ db, actions, toast, readOnly, go, editReq
       </div>
       <BillLinesEditor db={db} bill={edit} onChange={lines => setEdit({ ...edit, lines, amount: billLinesTotal(lines) })} />
       <Field label="Notes"><textarea className="input" value={edit.notes} onChange={e => setEdit({ ...edit, notes: e.target.value })} /></Field>
+      <div className="divider"></div>
       {edit._new
-        ? <p className="subtle" style={{ margin: "8px 0 0" }}>Save the bill first to attach receipts.</p>
-        : <><div className="divider"></div><Attachments db={db} actions={actions} toast={toast} parentType="bill" parentId={edit.id} readOnly={readOnly} /></>}
+        ? <Attachments db={db} actions={actions} toast={toast} parentType="bill" parentId={edit.id} readOnly={readOnly} pending={billFiles} onPending={setBillFiles} />
+        : <Attachments db={db} actions={actions} toast={toast} parentType="bill" parentId={edit.id} readOnly={readOnly} />}
     </Modal>;
     })()}
     {pay && <PaymentModal db={db} doc={pay} isBill onClose={() => setPay(null)}

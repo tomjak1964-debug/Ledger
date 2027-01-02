@@ -1217,3 +1217,11 @@ Tracking. A member with no *write* anywhere shows a **Read-only** pill. It is a 
 role, so the database enforces it with the existing RLS (writes need `can_write`) — checked: reads work, bank details
 stay hidden, an insert is refused and an update changes nothing. **Reports → Company → Changes After Close**: the audit
 trail opened on *Locked months only* — every change to something dated in a closed month.
+
+**Receipt photos** (Rev 2.35, `lib/images.js`, `components/Attachments.jsx`): every attachments box has **Take Photo**
+(the device camera, `capture="environment"`) beside Attach files. Photos are made upright and shrunk before upload
+(`shrinkImage`: at most 2,000 px, JPEG 85 — a 4 MB phone photo comes to a few hundred KB; PDFs and other files go up
+as they are) and named by when they were taken ("Receipt 2027-01-02 14-05.jpg"). A **new** expense or bill takes
+attachments before it's saved (Attachments' `pending` mode) and uploads them on Save. **Expenses → New from Receipt
+Photo** opens the camera first, then the new expense with the photo waiting on it. Field's job-expense photo is shrunk
+the same way.

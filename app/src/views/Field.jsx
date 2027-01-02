@@ -108,7 +108,7 @@ function LogExpense({ so, db, actions, toast }) {
     if (!(Number(amount) > 0)) { toast("⚠ Enter an amount"); return; }
     setBusy(true);
     const exp = await actions.saveExpense({ id: uid(), _new: true, date: todayISO(), category, vendor, amount: Number(amount) || 0, method: "Field", notes, salesOrderId: so.id });
-    if (exp && file) await actions.uploadAttachment("expense", exp.id, file);
+    if (exp && file) { const { shrinkImage, receiptName } = await import("../lib/images.js"); await actions.uploadAttachment("expense", exp.id, await shrinkImage(new File([file], receiptName(), { type: file.type }))); }
     setBusy(false);
     if (exp) { setAmount(""); setVendor(""); setNotes(""); setFile(null); toast("Expense saved" + (file ? " with photo" : "")); }
   };

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { uid, money, fmtDate, todayISO, sum, nameOf, EXPENSE_CATS, pickable } from "../lib/helpers.js";
 import { useFilters } from "../components/useFilters.jsx";
 import { Ico, ICONS, Empty, Modal, Field, SortTh, useTableSort } from "../components/ui.jsx";
@@ -17,7 +17,24 @@ export default function ExpensesView({ db, actions, toast, readOnly, editRequest
     clearEditRequest?.();
   }, [editRequest]);   // eslint-disable-line react-hooks/exhaustive-deps
   const vendors = db.contacts.filter(c => c.type === "vendor");
-  const save = async (x) => { if (await actions.saveExpense(x)) { setEdit(null); toast("Expense saved"); } };
+  // Files picked before a new expense is saved (Attachments' pending mode) go up once it has an id.
+  const [pending, setPending] = useState([]);
+  const save = async (x) => {
+    const saved = await actions.saveExpense(x);
+    if (!saved) return;
+    let n = 0;
+    for (const f of pending) if (await actions.uploadAttachment("expense", saved.id, f)) n++;
+    setPending([]); setEdit(null);
+    toast("Expense saved" + (n ? ` with ${n} attachment${n === 1 ? "" : "s"}` : ""));
+  };
+  // New from Receipt Photo: the camera first, then the new expense with the photo waiting on it.
+  const camRef = useRef();
+  const fromPhoto = async (f) => {
+    if (!f) return;
+    const { shrinkImage, receiptName } = await import("../lib/images.js");
+    setPending([await shrinkImage(new File([f], receiptName(), { type: f.type }))]);
+    startNew();
+  };
   const del = async (id) => {
     if (!confirm("Delete this expense?")) return;
     const rec = db.expenses.find(e => e.id === id);
@@ -42,7 +59,10 @@ export default function ExpensesView({ db, actions, toast, readOnly, editRequest
           <div className="mono" style={{ fontWeight: 600, fontSize: 16, marginTop: 3 }}>{money(v)}</div></div>)}
       </div></div>
     </div>}
-    {!readOnly && <div className="toolbar"><button className="btn primary" style={{ marginLeft: "auto" }} onClick={startNew}><Ico d={ICONS.plus} size={15} />New Expense</button></div>}
+    {!readOnly && <div className="toolbar">
+      <button className="btn" style={{ marginLeft: "auto" }} onClick={() => camRef.current?.click()} title="Take a photo of the receipt, then fill in the expense"><Ico d={ICONS.camera} size={15} />New from Receipt Photo</button>
+      <input ref={camRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { fromPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+      <button className="btn primary" onClick={() => { setPending([]); startNew(); }}><Ico d={ICONS.plus} size={15} />New Expense</button></div>}
     {f.bar()}
     <div className="card">
       {db.expenses.length === 0
@@ -67,8 +87,8 @@ export default function ExpensesView({ db, actions, toast, readOnly, editRequest
             </tr>
           ))}</tbody></table>}
     </div>
-    {edit && <Modal title={edit._new ? "New Expense" : "Edit Expense"} onClose={() => setEdit(null)}
-      foot={<><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn primary" onClick={() => save(edit)}>Save Expense</button></>}>
+    {edit && <Modal title={edit._new ? "New Expense" : "Edit Expense"} onClose={() => { setEdit(null); setPending([]); }}
+      foot={<><button className="btn" onClick={() => { setEdit(null); setPending([]); }}>Cancel</button><button className="btn primary" onClick={() => save(edit)}>Save Expense</button></>}>
       <div className="row">
         <Field label="Date"><input className="input" type="date" value={edit.date} onChange={e => setEdit({ ...edit, date: e.target.value })} /></Field>
         <Field label="Category"><select className="select" value={edit.category} onChange={e => setEdit({ ...edit, category: e.target.value })}>
@@ -91,9 +111,10 @@ export default function ExpensesView({ db, actions, toast, readOnly, editRequest
       <JobCostPicker db={db} salesOrderId={edit.salesOrderId} costCategory={edit.costCategory}
         hint="Attribute this cost to a sales order for job costing" onChange={patch => setEdit({ ...edit, ...patch })} />
       <Field label="Notes"><textarea className="input" value={edit.notes} onChange={e => setEdit({ ...edit, notes: e.target.value })} /></Field>
+      <div className="divider"></div>
       {edit._new
-        ? <p className="subtle" style={{ margin: "8px 0 0" }}>Save the expense first to attach a receipt.</p>
-        : <><div className="divider"></div><Attachments db={db} actions={actions} toast={toast} parentType="expense" parentId={edit.id} readOnly={readOnly} /></>}
+        ? <Attachments db={db} actions={actions} toast={toast} parentType="expense" parentId={edit.id} readOnly={readOnly} pending={pending} onPending={setPending} />
+        : <Attachments db={db} actions={actions} toast={toast} parentType="expense" parentId={edit.id} readOnly={readOnly} />}
     </Modal>}
   </div>;
 }

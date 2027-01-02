@@ -4,7 +4,7 @@ import { Ico, ICONS, Field, PasswordInput } from "../components/ui.jsx";
 import ChangePassword from "../components/ChangePassword.jsx";
 import RateSheetDoc from "../components/RateSheetDoc.jsx";
 import { rateSheetConfig } from "../lib/rateSheet.js";
-import { AREAS, isAdminRole, permLevel } from "../lib/permissions.js";
+import { AREAS, isAdminRole, permLevel, ACCOUNTANT_PERMS, isReadOnlyMember } from "../lib/permissions.js";
 import { supabase } from "../lib/supabaseClient.js";
 import FormsTab from "../components/FormsEditor.jsx";
 import { proposalConfig, roleCategory } from "../calc/proposals.js";
@@ -258,14 +258,21 @@ const PERM_OPTS = [["", "No access"], ["read", "Read only"], ["write", "Read & w
 // Per-area access grid. `value` is a { area: 'read'|'write' } map; empty means no access.
 function PermMatrix({ value, onChange }) {
   const set = (area, lvl) => { const n = { ...value }; if (lvl) n[area] = lvl; else delete n[area]; onChange(n); };
-  return <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "6px 12px", marginTop: 8, maxWidth: 440 }}>
+  const isAccountant = JSON.stringify(Object.keys(value).sort().map(k => [k, value[k]])) === JSON.stringify(Object.keys(ACCOUNTANT_PERMS).sort().map(k => [k, ACCOUNTANT_PERMS[k]]));
+  return <>
+  <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+    <button type="button" className={"btn sm" + (isAccountant ? " primary" : "")} aria-pressed={isAccountant} onClick={() => onChange({ ...ACCOUNTANT_PERMS })}
+      title="Read-only on the books, reports and System pages; no bank details, field app or time tracking">Accountant (read-only)</button>
+    <span className="subtle" style={{ fontSize: 12 }}>For your CPA: sees every report and document, can save the year-end package, can't change anything.</span>
+  </div>
+  <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "6px 12px", marginTop: 8, maxWidth: 440 }}>
     {AREAS.map(a => <div key={a.key} style={{ display: "contents" }}>
       <span className="subtle" style={{ alignSelf: "center" }}>{a.label}</span>
       <select className="select" style={{ minWidth: 150 }} value={value[a.key] || ""} onChange={e => set(a.key, e.target.value)}>
         {PERM_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </div>)}
-  </div>;
+  </div></>;
 }
 
 // Admin-only: create logins, set roles, and set per-area access.
@@ -326,6 +333,7 @@ function MemberRow({ m, self, actions, toast, lastSignIn }) {
         onChange={e => setSendAs(e.target.value)} />
       <span className="subtle">{m.email}{self ? " · you" : ""}</span>
       <SignInPill at={lastSignIn} hasLogin={!!m.userId} />
+      {isReadOnlyMember({ role, permissions: perms }) && <span className="badge gray" title="Can see, can't change anything"><span className="dot"></span>Read-only</span>}
       <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
         {m.userId && <button className="btn ghost sm" title="Set a new password for this user" onClick={openReset}>Reset password</button>}
         {owner ? <span className="badge green"><span className="dot"></span>Owner</span>

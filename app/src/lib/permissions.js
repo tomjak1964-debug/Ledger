@@ -66,6 +66,17 @@ export const NAV_AREA = {
 
 export const isAdminRole = (role) => role === "owner" || role === "admin";
 
+// The accountant's login: read-only on everything the books are in — reports, documents, payables and receivables,
+// expenses, contacts, and the System pages (chart, journal, reconciliations, close, fixed assets, budgets) — and
+// no access to the bank account details, the field app or time tracking. Read-only is enforced by the database
+// too (writes need "write" in RLS), not just hidden in the app.
+export const ACCOUNTANT_PERMS = Object.freeze({
+  reports: "read", proposals: "read", quotes: "read", salesOrders: "read", jobs: "read", invoices: "read", receivables: "read",
+  payables: "read", expenses: "read", contacts: "read", catalog: "read", settings: "read",
+});
+export const isReadOnlyMember = (member) => !!member && !isAdminRole(member.role)
+  && Object.values(member.permissions || {}).every(v => v !== "write") && Object.keys(member.permissions || {}).length > 0;
+
 // The signed-in user's membership row, matched by auth user id.
 export function currentMember(db, session) {
   return (db.members || []).find(m => m.userId === session.user.id) || null;

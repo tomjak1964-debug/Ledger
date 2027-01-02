@@ -1208,3 +1208,12 @@ insurance, political / lobbying, federal income tax 100%), plus book depreciatio
 recorded on each asset, plus charitable contributions taken out as a separately stated item — an estimated taxable
 income. **Tag accounts** on the report sets `settings.accounts.taxTags` (only likely accounts listed by default);
 accounts whose names suggest a treatment but aren't tagged are flagged. Not a tax computation — the CPA decides.
+
+**Accountant access** (Rev 2.33): Users & Access → a member's access → **Accountant (read-only)** fills
+`ACCOUNTANT_PERMS` (`lib/permissions.js`): read on Reports, Proposals, Quotes, Sales Orders, Jobs, Invoices,
+Receivables, Payables, Expenses, Customers & Vendors, Catalog and Settings (the System pages — chart, journal,
+reconciliations, close and the year-end package, fixed assets, budgets); none on Banking Information, Field and Time
+Tracking. A member with no *write* anywhere shows a **Read-only** pill. It is a Member with read levels, not a new
+role, so the database enforces it with the existing RLS (writes need `can_write`) — checked: reads work, bank details
+stay hidden, an insert is refused and an update changes nothing. **Reports → Company → Changes After Close**: the audit
+trail opened on *Locked months only* — every change to something dated in a closed month.

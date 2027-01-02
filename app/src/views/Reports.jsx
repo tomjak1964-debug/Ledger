@@ -83,6 +83,7 @@ export const REPORTS = {
   jobTracking: { label: "Job Tracking", blurb: "Every job: job #, PO, sales order, proposal, description, where it stands, and each billing milestone — not invoiced, ready to invoice, or invoiced.", party: "customer", Render: JobTrackingReport },
   proposals: { label: "Proposals", blurb: "Proposals still out — draft or submitted — with the job #, customer, description, type, date, status and total from the Proposals page.", party: "customer", Render: ProposalsReport },
   jobCosting: { label: "Job Costing", blurb: "Profit per job: the specs and proposal budget it was sold on, against the costs booked to it from bills, expenses, time, journal lines and costs entered by hand.", party: "customer", Render: JobCostingReport },
+  afterClose: { label: "Changes After Close", blurb: "Every change made to something dated in a locked month — what an accountant checks before relying on closed books.", party: null, Render: p => <AuditTrailReport {...p} lockedOnlyStart /> },
   audit: { label: "Audit Trail", blurb: "Every change to the books, recorded by the database: who, when, the record, and each field's old and new value. Changes to locked months are flagged.", party: null, Render: AuditTrailReport },
   emails: { label: "Correspondence", blurb: "Every email sent from Ledger: when, by whom, to and cc, what kind of document, the subject, the files attached and whether it went through.", party: null, Render: CorrespondenceReport },
   v1099: { label: "1099 Vendor Report", blurb: "Every 1099 vendor paid in the year, each payment made, the total, and whether the year's limit ($600; $2,000 from 2026) was met, with a CSV for a 1099 e-file service.", party: "vendor", Render: Vendor1099Report },
@@ -98,7 +99,7 @@ const CATEGORIES = [
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements", "loanSched"] },
   { key: "time", label: "Time/Expense Reports", icon: ICONS.clock, blurb: "Hours logged and business spending.", reports: ["expenses"] },
-  { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every change to the books, and every email sent from Ledger.", reports: ["audit", "emails"] },
+  { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every change to the books, and every email sent from Ledger.", reports: ["audit", "afterClose", "emails"] },
 ];
 
 export default function ReportsView({ db, toast, reportRequest, openSource, actions, readOnly }) {
@@ -1308,11 +1309,11 @@ function Vendor1099Report({ db, to, partyId, partyLine, initialDetail = true }) 
    an edge function, a data fix on the server, shown as "database"). Fetched for
    the date range only, a page at a time, since it only grows. */
 const AUDIT_SOURCE = { invoices: "invoice", bills: "bill", expenses: "expense", journal_entries: "journal", payments: "receipt" };
-function AuditTrailReport({ db, from, to, rangeLabel: label, openSource }) {
+function AuditTrailReport({ db, from, to, rangeLabel: label, openSource, lockedOnlyStart = false }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
-  const [lockedOnly, setLockedOnly] = useState(false);
+  const [lockedOnly, setLockedOnly] = useState(lockedOnlyStart);
   const [table, setTable] = useState("");
   useEffect(() => {
     let live = true;
@@ -1354,7 +1355,7 @@ function AuditTrailReport({ db, from, to, rangeLabel: label, openSource }) {
       <div className="stat"><div className="lbl">By</div><div className="val mono">{rows ? new Set(rows.map(r => r.user_email)).size : "…"}</div><div className="meta">different people or processes</div></div>
       <div className="stat"><div className="lbl">In locked months</div><div className={"val mono" + (lockedCount ? " neg" : "")}>{rows ? lockedCount : "…"}</div><div className="meta">changes to anything dated on or before the lock</div></div>
     </div>
-    <ReportCard title="Audit Trail" rangeLabel={label} right={<>
+    <ReportCard title={lockedOnlyStart ? "Changes After Close" : "Audit Trail"} rangeLabel={label} right={<>
       <select className="select no-print" style={{ maxWidth: 190 }} value={table} onChange={e => setTable(e.target.value)} aria-label="Record type">
         <option value="">All records</option>{Object.entries(AUDIT_TABLES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       <input className="input no-print" style={{ maxWidth: 200 }} value={q} onChange={e => setQ(e.target.value)} placeholder="Search who, record, field…" />

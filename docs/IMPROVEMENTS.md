@@ -72,6 +72,6 @@ What a premier package is expected to have. Work in this order.
 - [—] **Use tax** — skipped by Tom 2027-01-02. Was: flag taxable purchases made without Michigan tax; a use-tax accrual report for the 5080 / 5081.
 - [x] **Tax-return tags (M-1 helper)** (Rev 2.32, Book-to-Tax Adjustments) — mark accounts or lines as 50% meals, penalties, officer life insurance, so
       the CPA gets the book-to-tax items.
-- [ ] **Accountant access** — a read-only login for the CPA (the Viewer role nearly does it) and a report of
+- [x] **Accountant access** (Rev 2.33; Users & Access → Accountant (read-only); Reports → Company → Changes After Close) — a read-only login for the CPA (the Viewer role nearly does it) and a report of
       changes made to locked periods (the audit trail flags them).
 - [x] **Payroll import (ADP)** (Rev 2.23 — see section 2) and **Payroll Summary** (Rev 2.28).

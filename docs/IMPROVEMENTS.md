@@ -47,7 +47,7 @@ What the tax return needs and an audit looks at. Work in this order.
       expenses, journal entries, accounts, reconciliations, card / loan statements) recording who, when and old → new;
       an **Audit Trail report** (date / user / document filters, Excel, PDF); changes to a locked period flagged.
       Migration on the NUC (backup first). Replaces today's deletions-only `audit_log`.
-- [ ] **Comparative statements** — Income Statement with prior-year and by-month columns; Balance Sheet beginning vs
+- [x] **Comparative statements** (Rev 2.24) — Income Statement with prior-year and by-month columns; Balance Sheet beginning vs
       end of year (Schedule L); cash-basis titles ("… — Cash Basis").
 - [ ] **Statement of owner's equity** — opening equity, net income, contributions, distributions, closing; ties to
       the balance sheet (M-2 / capital accounts).

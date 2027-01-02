@@ -16,7 +16,7 @@ import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui
 import { supabase } from "../lib/supabaseClient.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
 import { ten99Export, TEN99_COLUMNS, toCSV } from "../lib/ten99Csv.js";
-import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
+import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, ownersEquity, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
 import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel, accountSettings } from "../calc/accounts.js";
 import { reconcileState } from "../calc/bankRecon.js";
 import FilterBar, { rangeLabel } from "../components/FilterBar.jsx";
@@ -50,6 +50,7 @@ const REPORTS = {
   expenses: { label: "Expenses by Category", blurb: "Where the money went, grouped by category.", party: null, Render: ExpenseReport },
   gl: { label: "General Ledger", blurb: "Every posting by account, with a running balance.", party: null, Render: GeneralLedgerReport },
   tb: { label: "Trial Balance", blurb: "Debits and credits by account as of the end of the range — the two columns agree. Dated after a year-end, the year's income shows in Retained Earnings.", party: null, asOf: true, Render: TrialBalanceReport },
+  eq: { label: "Statement of Owner's Equity", blurb: "Capital at the start of the range, the net income, what the owners put in and took out, and capital at the end — tied to the balance sheet.", party: null, Render: OwnersEquityReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
   bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
@@ -71,7 +72,7 @@ const CATEGORIES = [
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: [] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report) and cash in versus cash out.", reports: ["bs", "is", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements"] },
@@ -689,6 +690,51 @@ export function BalanceSheetReport({ db, asOf }) {
     <div className="card-body subtle" style={{ paddingTop: 10 }}>
       {change ? `The first column is the last fiscal year-end before ${fmtDate(asOf)} — the beginning of the year, as on Schedule L of the return. ` : ""}
       Each fiscal year's income, cost of sales, expenses and distributions close into Retained Earnings on the year-end date (Settings → Accounts); Net Income is what the current year has earned since. {basisLabel(db.settings)}{isCashBasis(db.settings) ? " — open invoices and bills are not on the sheet; see Aged Receivables and Aged Payables for those" : ""}. For management purposes only.
+    </div>
+  </ReportCard>;
+}
+
+/* ---------- Statement of Owner's Equity ----------
+   The roll-forward of capital over the range (ownersEquity in calc/gl.js):
+   beginning capital, net income, contributions, distributions, any other entry
+   straight to equity, ending capital — which must equal the balance sheet's
+   Total Capital on the last day (the badge says whether it does). It is the
+   book side of the return's equity schedules (M-2, capital accounts). */
+function OwnersEquityReport({ db, from, to, rangeLabel: label }) {
+  const r = ownersEquity(db, from, to);
+  const line = (name, v, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
+    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>{name}</td>
+    <td className="num" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v)}</td>
+  </tr>;
+  const group = (title, rows, total, key) => rows.length ? [
+    <tr key={"h" + key}><td colSpan={2} style={{ fontWeight: 700, paddingTop: 12 }}>{title}</td></tr>,
+    ...rows.map(x => line(`${x.account.number} · ${x.account.name}`, x.amount, { indent: true, key: key + x.account.number })),
+    ...(rows.length > 1 ? [line("Total " + title.toLowerCase(), total, { indent: true, bold: true, key: key + "t" })] : []),
+  ] : [];
+  const begLabel = r.startDate ? `Capital, ${fmtDate(r.startDate)}` : "Capital at the start of the books";
+  const exportCSV = () => downloadCSV("owners-equity", ["Line", "Amount"], [
+    [begLabel, r.beginning.toFixed(2)], ["Net income (loss)", r.netIncome.toFixed(2)],
+    ...r.contributions.map(x => ["Contributions — " + x.account.name, x.amount.toFixed(2)]),
+    ...r.distributions.map(x => ["Distributions — " + x.account.name, x.amount.toFixed(2)]),
+    ...r.other.map(x => ["Other entries to equity — " + x.account.name, x.amount.toFixed(2)]),
+    [`Capital, ${fmtDate(r.to)}`, r.ending.toFixed(2)]], label);
+  return <ReportCard title={basisTitle(db, "Statement of Owner's Equity") + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={label}
+    right={<><span className={"badge " + (r.ties ? "green" : "red")} title={r.ties ? "Ending capital equals the balance sheet's Total Capital" : `Balance sheet says ${money(r.ending)}; the roll-forward comes to ${money(r.computed)}`}>
+      <span className="dot"></span>{r.ties ? "Ties to the balance sheet" : "Doesn't tie"}</span>
+      <button className="btn sm no-print" onClick={exportCSV}>Export Excel</button></>}>
+    <table><thead><tr><th></th><th className="num">Amount</th></tr></thead>
+      <tbody>
+        {line(begLabel, r.beginning, { bold: true })}
+        {line("Net income (loss)", r.netIncome, { key: "ni" })}
+        {group("Contributions", r.contributions, r.totalContributions, "c")}
+        {group("Distributions", r.distributions, r.totalDistributions, "d")}
+        {group("Other entries to equity", r.other, r.totalOther, "o")}
+        {line(`Capital, ${fmtDate(r.to)}`, r.ending, { bold: true, top: true })}
+      </tbody></table>
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      Contributions are entries to equity accounts that stay open (paid-in capital, stock); distributions are the owners' draws, which close to
+      Retained Earnings at year-end; other entries are anything booked straight to Retained Earnings or Beginning Balance Equity (opening
+      balances, corrections). Capital includes the year's income not yet closed. {basisLabel(db.settings)}.
     </div>
   </ReportCard>;
 }

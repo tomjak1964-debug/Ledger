@@ -361,6 +361,41 @@ export function balanceSheetColumns(db, dates) {
     totalLiabCap: pick("totalLiabCap"), netIncome: pick("netIncome"), balanced: sheets.every(sh => sh.balanced) };
 }
 
+// Statement of owner's equity for a range: capital at the start (the balance sheet's Total Capital the day
+// before), the period's net income, what owners put in (contributions to equity accounts that don't close),
+// what they took out (distributions / draws — equity that closes at year-end), and any other entry straight to
+// equity (retained earnings, beginning balance equity) — adding up to capital at the end, which must equal the
+// balance sheet's Total Capital that day (`ties`). Year-end closing entries move amounts between equity accounts
+// only, so they're left out of the activity.
+export function ownersEquity(db, from, to) {
+  const dayBefore = iso => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+  const end = to || todayISO();
+  const startDate = from ? dayBefore(from) : "";
+  const beginning = startDate ? balanceSheet(db, startDate).totalCapital : 0;
+  const ending = balanceSheet(db, end).totalCapital;
+  const entries = journal(db, { close: false }).filter(e => inRange(e.date, from, end));
+  const accounts = ledgerAccounts(db, journal(db));
+  const typeOf = new Map(accounts.map(a => [String(a.number), a]));
+  const move = new Map();
+  let netIncome = 0;
+  entries.forEach(e => e.lines.forEach(l => {
+    const a = typeOf.get(String(l.account)); if (!a) return;
+    const g = TYPE_GROUP[a.type];
+    if (["income", "cos", "expense"].includes(g)) netIncome += l.credit - l.debit;
+    else if (g === "equity") move.set(String(a.number), (move.get(String(a.number)) || 0) + l.credit - l.debit);
+  }));
+  const rows = [...move.entries()].map(([num, v]) => ({ account: typeOf.get(num), amount: round2(v) })).filter(r => Math.abs(r.amount) > 0.005);
+  const kind = r => r.account.type === "Equity-gets closed" ? "distributions" : r.account.type === "Equity-doesn't close" && !/beginning balance/i.test(r.account.name || "") ? "contributions" : "other";
+  const part = k => rows.filter(r => kind(r) === k);
+  const total = rs => round2(sum(rs, r => r.amount));
+  const contributions = part("contributions"), distributions = part("distributions"), other = part("other");
+  netIncome = round2(netIncome);
+  const computed = round2(beginning + netIncome + total(rows));
+  return { from: from || "", to: end, startDate, beginning, netIncome, contributions, distributions, other,
+    totalContributions: total(contributions), totalDistributions: total(distributions), totalOther: total(other),
+    ending, computed, ties: Math.abs(computed - ending) < 0.01 };
+}
+
 // Balance sheet as of a date, in the Sage layout: Current Assets · Property and
 // Equipment · Total Assets; Current Liabilities · Long-Term Liabilities · Total
 // Liabilities; Capital — the equity accounts, Retained Earnings as closed, and

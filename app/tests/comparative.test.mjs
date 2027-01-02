@@ -46,3 +46,21 @@ test("balance sheet columns: each date matches the single-date balance sheet", (
   assert.deepEqual(loan.amounts, [0, 5000]);
   assert.ok(two.balanced);
 });
+
+test("owner's equity: beginning + net income + contributions − distributions = ending, tied to the balance sheet", async () => {
+  const { ownersEquity } = await import("../src/calc/gl.js");
+  const d = books({
+    ...db,
+    journalEntries: [...db.journalEntries,
+      { id: "cap", date: "2026-02-01", lines: [{ account: "1020", debit: 2000, credit: 0 }, { account: "3920", debit: 0, credit: 2000 }] },
+      { id: "dr", date: "2026-06-01", lines: [{ account: "3940", debit: 1500, credit: 0 }, { account: "1020", debit: 0, credit: 1500 }] }],
+  });
+  const r = ownersEquity(d, "2026-01-01", "2026-12-31");
+  assert.equal(r.netIncome, 2800);
+  assert.equal(r.totalContributions, 2000);
+  assert.equal(r.totalDistributions, -1500);
+  assert.equal(r.ending, r.beginning + 2800 + 2000 - 1500);
+  assert.ok(r.ties);
+  // Across a year-end the close moves amounts between equity accounts only — it still ties.
+  assert.ok(ownersEquity(d, "2025-06-01", "2026-06-30").ties);
+});

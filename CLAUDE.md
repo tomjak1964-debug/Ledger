@@ -295,6 +295,7 @@ What's built, one line each; the detail of every entry is in **`docs/FEATURES.md
 - Sortable lists
 - The audit trail is written by the database
 - Comparative statements
+- Statement of owner's equity
 - Payroll comes in from ADP
 - Not built (candidates for next work)
 

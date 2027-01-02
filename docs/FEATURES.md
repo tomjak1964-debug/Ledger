@@ -1134,3 +1134,11 @@ change) and *By month* (a column per month, cut to the range, and a total; wide,
 **Balance Sheet** has *As of* and *Beginning vs end of year* — the last fiscal year-end before the date beside it, and
 the change: the two columns Schedule L asks for. Both are titled with their basis ("Income Statement — Cash Basis"), as
 cash-basis statements should be. Excel exports follow the layout on screen.
+
+**Statement of owner's equity** (Rev 2.25, `ownersEquity` in `calc/gl.js`; Reports → Financial Statements): capital the
+day before the range (the balance sheet's Total Capital), the range's net income, **contributions** (entries to equity
+accounts that stay open — paid-in capital, stock), **distributions** (equity that closes at year-end — draws),
+**other entries to equity** (straight to Retained Earnings or Beginning Balance Equity), and capital on the last day —
+checked against the balance sheet's Total Capital that day (badge: *Ties to the balance sheet*). Year-end closing
+entries are left out of the activity since they only move amounts between equity accounts, so a range across a
+year-end still ties. The book side of the return's M-2 / capital-account schedules.

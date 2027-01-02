@@ -1200,3 +1200,11 @@ follows the cash / accrual basis and leaves sales tax out — against the direct
 (`jobCostItems`: bills, expenses, time, journal lines and manual costs tagged to the job), split material / labor /
 other, with gross profit, margin and job count; filter to one customer. Overhead isn't spread. On the live books the
 customers' revenue adds up to the Income Statement's.
+
+**Book-to-tax adjustments** (Rev 2.32, `calc/taxAdjust.js`; Reports → Financial Statements → Book-to-Tax Adjustments; in
+the year-end package): the Schedule M-1 starting point for the CPA — net income per books, plus the non-deductible
+share of each account tagged with its tax treatment (meals 50%; entertainment, fines and penalties, officer life
+insurance, political / lobbying, federal income tax 100%), plus book depreciation *posted* less the tax depreciation
+recorded on each asset, plus charitable contributions taken out as a separately stated item — an estimated taxable
+income. **Tag accounts** on the report sets `settings.accounts.taxTags` (only likely accounts listed by default);
+accounts whose names suggest a treatment but aren't tagged are flagged. Not a tax computation — the CPA decides.

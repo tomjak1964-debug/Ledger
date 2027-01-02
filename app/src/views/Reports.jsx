@@ -18,6 +18,7 @@ import { depreciationSchedule } from "../calc/depreciation.js";
 import { loanSchedule } from "../calc/loanSchedule.js";
 import { budgetVsActual } from "../calc/budget.js";
 import { profitByCustomer } from "../calc/customerProfit.js";
+import { bookToTax, TAX_TAGS } from "../calc/taxAdjust.js";
 import { payrollAccounts } from "../calc/close.js";
 import { PAYROLL_REF } from "../lib/payroll.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
@@ -70,6 +71,7 @@ export const REPORTS = {
   loanSched: { label: "Loan Schedule", blurb: "Each loan and line of credit for the range: opening balance, draws, payments, interest and fees, closing balance — tied to the lender's statement.", party: null, Render: LoanScheduleReport },
   bva: { label: "Budget vs Actual", blurb: "Each account's actual for the range against its budget (System → Budgets): the difference, and % of budget — favorable in green.", party: null, Render: BudgetVsActualReport },
   custProfit: { label: "Profit by Customer", blurb: "Each customer's revenue for the range against the direct costs of their jobs — material, labor, other — with gross profit and margin.", party: "customer", Render: ProfitByCustomerReport },
+  m1: { label: "Book-to-Tax Adjustments", blurb: "Net income per books, the non-deductible share of tagged accounts (meals, penalties, officer life insurance…), the depreciation difference and separately stated items — an estimate of taxable income for the CPA (Schedule M-1).", party: null, Render: BookToTaxReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
   bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
@@ -91,7 +93,7 @@ const CATEGORIES = [
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: ["payrollSum"] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "journal", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "bva", "custProfit", "eq", "dep", "loanSched", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "bva", "custProfit", "eq", "m1", "dep", "loanSched", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements", "loanSched"] },
@@ -99,7 +101,7 @@ const CATEGORIES = [
   { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every change to the books, and every email sent from Ledger.", reports: ["audit", "emails"] },
 ];
 
-export default function ReportsView({ db, toast, reportRequest, openSource }) {
+export default function ReportsView({ db, toast, reportRequest, openSource, actions, readOnly }) {
   const [catKey, setCatKey] = useState("ar");
   const reportRef = useRef();   // the report as shown — its PDF (lib/reportPdf.js) is drawn from its tables
   const [pdfView, setPdfView] = useState(null);   // { blob, filename } on screen with Print / Save
@@ -197,7 +199,7 @@ export default function ReportsView({ db, toast, reportRequest, openSource }) {
           {rpt.asOf && <p className="subtle no-print" style={{ margin: "-6px 0 14px" }}>
             Aging is calculated as of the end of the selected range ({fmtDate(asOf)}).
           </p>}
-          <div ref={reportRef}><rpt.Render db={db} from={from} to={to} asOf={asOf} partyId={partyId} rangeLabel={headLabel} partyLine={partyLine} rpt={rpt} drill={drill} openSource={openSource} initialAccount={glAccount} /></div>
+          <div ref={reportRef}><rpt.Render db={db} from={from} to={to} asOf={asOf} partyId={partyId} rangeLabel={headLabel} partyLine={partyLine} rpt={rpt} drill={drill} openSource={openSource} initialAccount={glAccount} actions={actions} toast={toast} readOnly={readOnly} /></div>
         </>}
     </div>
     {pdfView && <PdfView blob={pdfView.blob} filename={pdfView.filename} autoPrint onClose={() => setPdfView(null)} />}
@@ -1031,6 +1033,71 @@ function ProfitByCustomerReport({ db, from, to, partyId, rangeLabel: label }) {
     <div className="card-body subtle" style={{ paddingTop: 10 }}>
       Revenue is what the ledger shows from each customer's invoices and receipts ({basisLabel(db.settings).toLowerCase()}, sales tax left out). Direct costs are
       the bills, expenses, time and entries tagged to their jobs, dated in the range — as in Job Costing. Overhead that isn't on a job isn't spread, so this is gross profit.
+    </div>
+  </ReportCard>;
+}
+
+/* ---------- Book-to-Tax Adjustments (calc/taxAdjust.js) ----------
+   The Schedule M-1 starting point: net income per books, plus the
+   non-deductible share of accounts tagged with their tax treatment, the
+   difference between book and tax depreciation, and separately stated items —
+   an estimate of taxable income for the CPA. Accounts are tagged here
+   (settings.accounts.taxTags), under the report. */
+function BookToTaxReport({ db, from, to, rangeLabel: label, actions, toast, readOnly, drill }) {
+  const end = to || todayISO(), start = from || end.slice(0, 4) + "-01-01";
+  const r = bookToTax(db, start, end);
+  const [editing, setEditing] = useState(false);
+  const saved = accountSettings(db.settings).taxTags || {};
+  const [tags, setTags] = useState(saved);
+  const [onlyLikely, setOnlyLikely] = useState(true);
+  const expenseAccounts = accountsOfType(db, null).filter(a => ["expense", "cos"].includes(TYPE_GROUP[a.type]));
+  const likely = a => saved[String(a.number)] || /meal|entertain|penalt|fine|insur|donat|charit|politic|lobby|tax|dues|gift/i.test(a.name || "");
+  const saveTags = async () => {
+    const clean = Object.fromEntries(Object.entries(tags).filter(([, v]) => v));
+    if (await actions.saveSettings({ ...db.settings, accounts: { ...(db.settings.accounts || {}), taxTags: clean } })) { toast("Tax treatments saved"); setEditing(false); }
+  };
+  const line = (name, v, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
+    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>
+      <Drill on={drill && opts.acct ? () => drill(opts.acct, start, end) : null} title="Open this account in the General Ledger">{name}</Drill></td>
+    <td className="num subtle" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{opts.note || ""}</td>
+    <td className="num" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v)}</td></tr>;
+  const exportCSV = () => downloadCSV("book-to-tax", ["Line", "Detail", "Amount"], [
+    ["Net income per books", "", r.netIncome.toFixed(2)],
+    ...r.addBacks.map(x => [`Add back: ${x.account.name}`, `${x.tag.label} · booked ${x.booked.toFixed(2)}`, x.amount.toFixed(2)]),
+    ["Depreciation: book posted less tax", `book ${r.depreciation.book.toFixed(2)} · tax ${r.depreciation.tax.toFixed(2)}`, r.depreciation.difference.toFixed(2)],
+    ...r.separate.map(x => [`Separately stated: ${x.account.name}`, x.tag.label, x.amount.toFixed(2)]),
+    ["Estimated taxable income", "", r.estimate.toFixed(2)]], label);
+  return <ReportCard title={"Book-to-Tax Adjustments" + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={label}
+    right={<>{!readOnly && actions && <button className="btn sm no-print" onClick={() => { setTags(saved); setEditing(!editing); }}>{editing ? "Close tagging" : "Tag accounts"}</button>}
+      <button className="btn sm no-print" onClick={exportCSV}>Export Excel</button></>}>
+    <table><thead><tr><th></th><th className="num">Detail</th><th className="num">Amount</th></tr></thead>
+      <tbody>
+        {line("Net income per books", r.netIncome, { bold: true })}
+        <tr><td colSpan={3} style={{ fontWeight: 700, paddingTop: 12 }}>Add back what isn't deductible</td></tr>
+        {r.addBacks.length === 0 && <tr><td colSpan={3} className="subtle" style={{ paddingLeft: 28 }}>Nothing tagged — use Tag accounts to mark meals, penalties and the like.</td></tr>}
+        {r.addBacks.map(x => line(x.account.name, x.amount, { indent: true, key: x.account.number, acct: x.account.number, note: `${x.tag.label} · booked ${money(x.booked)}` }))}
+        {r.addBacks.length > 1 && line("Total added back", r.totalAddBacks, { indent: true, bold: true })}
+        <tr><td colSpan={3} style={{ fontWeight: 700, paddingTop: 12 }}>Depreciation</td></tr>
+        {line("Book depreciation posted less tax depreciation", r.depreciation.difference, { indent: true,
+          note: r.depreciation.assets ? `book ${money(r.depreciation.book)} · tax ${money(r.depreciation.tax)} (${r.depreciation.recorded} of ${r.depreciation.assets} asset${r.depreciation.assets === 1 ? "" : "s"} have a tax figure)` : "no fixed assets" })}
+        {r.separate.length > 0 && <tr><td colSpan={3} style={{ fontWeight: 700, paddingTop: 12 }}>Separately stated (taken out of ordinary income, passed to the owners)</td></tr>}
+        {r.separate.map(x => line(x.account.name, x.amount, { indent: true, key: "s" + x.account.number, acct: x.account.number, note: x.tag.label }))}
+        {line("Estimated taxable income", r.estimate, { bold: true, top: true })}
+      </tbody></table>
+    {r.untagged.length > 0 && <div className="card-body no-print" style={{ paddingBottom: 0 }}><div style={{ padding: "10px 12px", background: "var(--warn-wash)", borderRadius: 9 }}>
+      <b>Check these accounts:</b> {r.untagged.map(a => `${a.number} ${a.name}`).join(", ")} — their names suggest a tax treatment, but they aren't tagged.</div></div>}
+    {editing && <div className="card-body no-print">
+      <div className="toolbar" style={{ marginBottom: 8 }}><b>How the return treats each expense account</b>
+        <label className="subtle" style={{ display: "inline-flex", gap: 6, alignItems: "center", marginLeft: 12 }}><input type="checkbox" checked={onlyLikely} onChange={e => setOnlyLikely(e.target.checked)} />Only likely accounts</label>
+        <button className="btn sm primary" style={{ marginLeft: "auto" }} onClick={saveTags}>Save Tax Treatments</button></div>
+      <table className="li-table"><tbody>{expenseAccounts.filter(a => !onlyLikely || likely(a)).map(a => <tr key={a.number}>
+        <td><span className="mono subtle">{a.number}</span> {a.name}</td>
+        <td style={{ width: 340 }}><select className="select" value={tags[String(a.number)] || ""} onChange={e => setTags({ ...tags, [String(a.number)]: e.target.value })}>
+          <option value="">Fully deductible</option>{TAX_TAGS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}</select></td></tr>)}</tbody></table>
+    </div>}
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      A starting point for your CPA, not a tax return: the treatments are the usual federal ones (meals 50%, entertainment, fines, officer life insurance, political and lobbying
+      costs and federal income tax not deductible; charitable gifts passed through to the owners). Tax depreciation is what's recorded on each asset under Fixed Assets. Your CPA decides the final figures.
     </div>
   </ReportCard>;
 }

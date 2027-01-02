@@ -8,7 +8,7 @@ import { Modal } from "./ui.jsx";
 // Kept here too so the dialog opens without loading the report code; the builder checks them against its own list.
 const ITEMS = [
   ["is", "Income Statement — vs prior year"], ["isMonths", "Income Statement — by month"], ["bs", "Balance Sheet — beginning vs end of year"],
-  ["eq", "Statement of Owner's Equity"], ["tb", "Trial Balance"], ["gl", "General Ledger (detail)"], ["journal", "Journal"],
+  ["eq", "Statement of Owner's Equity"], ["m1", "Book-to-Tax Adjustments (M-1)"], ["tb", "Trial Balance"], ["gl", "General Ledger (detail)"], ["journal", "Journal"],
   ["loanSched", "Loan Schedule"], ["dep", "Depreciation Schedule"], ["payrollSum", "Payroll Summary"], ["v1099", "1099 Vendor Report"],
   ["ar", "Aged Receivables at year end"], ["ap", "Aged Payables at year end"], ["reconSummary", "Reconciliation Summary"],
 ];

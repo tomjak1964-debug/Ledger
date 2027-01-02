@@ -16,6 +16,7 @@ export const PACKAGE_ITEMS = [
   { key: "is", id: "isMonths", title: "Income Statement by Month", props: { initialLayout: "months" }, sheet: "IS by Month", when: "range" },
   { key: "bs", title: "Balance Sheet", props: { initialLayout: "compare" }, sheet: "Balance Sheet", when: "asOf", note: "beginning vs end of year" },
   { key: "eq", title: "Statement of Owner's Equity", sheet: "Owner's Equity", when: "range" },
+  { key: "m1", title: "Book-to-Tax Adjustments", sheet: "Book to Tax", when: "range", note: "Schedule M-1 starting point" },
   { key: "tb", title: "Trial Balance", sheet: "Trial Balance", when: "asOf" },
   { key: "gl", title: "General Ledger", sheet: "General Ledger", when: "range" },
   { key: "journal", title: "Journal", sheet: "Journal", when: "range" },

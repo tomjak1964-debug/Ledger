@@ -39,7 +39,7 @@ const th = (res) => { if (res.error) throw res.error; return res.data; };
 
 async function fetchAll() {
   const [settings, sequences, contacts, catalog, quotes, qli, sos, soli, invoices, invli, payments, bills, expenses,
-    people, machineTypes, proposals, orgs, members, audit, tasks, timeCats, timeEntries, attachments, pos, poli, accounts, journal, recons, cleared, jobCosts, serviceReports, cardStatements, bankInfo, emailLog, loanStatements, recurring, fixedAssets] = await Promise.all([
+    people, machineTypes, proposals, orgs, members, audit, tasks, timeCats, timeEntries, attachments, pos, poli, accounts, journal, recons, cleared, jobCosts, serviceReports, cardStatements, bankInfo, emailLog, loanStatements, recurring, fixedAssets, budgets] = await Promise.all([
     supabase.from("settings").select("*").maybeSingle(),
     supabase.from("org_sequences").select("*"),
     supabase.from("contacts").select("*").order("created_at"),
@@ -80,6 +80,7 @@ async function fetchAll() {
     supabase.from("loan_statements").select("*").order("closing_date", { ascending: false }),   // migration 042
     supabase.from("recurring").select("*").order("next_date"),                                    // migration 043
     supabase.from("fixed_assets").select("*").order("in_service"),                                // migration 048
+    supabase.from("budgets").select("*"),                                                         // migration 049
   ]);
   return {
     settingsRow: th(settings), sequences: th(sequences),
@@ -109,7 +110,8 @@ async function fetchAll() {
     emailLog: emailLog && !emailLog.error ? (emailLog.data || []) : [],
     loanStatements: loanStatements && !loanStatements.error ? (loanStatements.data || []) : [],   // migration 042
     recurring: recurring && !recurring.error ? (recurring.data || []) : [],
-    fixedAssets: fixedAssets && !fixedAssets.error ? (fixedAssets.data || []) : [],              // migration 048                       // migration 043                         // migration 040
+    fixedAssets: fixedAssets && !fixedAssets.error ? (fixedAssets.data || []) : [],              // migration 048
+    budgets: budgets && !budgets.error ? (budgets.data || []) : [],                              // migration 049                       // migration 043                         // migration 040
   };
 }
 
@@ -157,6 +159,7 @@ function assemble(raw) {
     loanStatements: (raw.loanStatements || []).map(A.loanStatementFromRow),
     recurring: (raw.recurring || []).map(A.recurringFromRow),
     fixedAssets: (raw.fixedAssets || []).map(A.fixedAssetFromRow),
+    budgets: (raw.budgets || []).map(A.budgetFromRow),
   };
 }
 
@@ -1542,6 +1545,19 @@ export function useLedger(session, onError) {
         } catch (_) { /* reported below */ }
         return fail(e);
       }
+    },
+    /* ---- budgets (migration 049, calc/budget.js) ---- */
+    // A year's budget saved in one go: rows with any amount are kept (one per account), rows brought to all zeros
+    // are removed.
+    async saveBudgets(year, rows) {
+      try {
+        const keep = rows.filter(r => r.months.some(v => Math.abs(Number(v) || 0) > 0.005)).map(r => ({ ...r, id: r.id || uid(), year: Number(year) }));
+        const drop = rows.filter(r => r.id && !keep.some(k => k.id === r.id)).map(r => r.id);
+        if (keep.length) th(await supabase.from("budgets").upsert(keep.map(A.budgetToRow), { onConflict: "org_id,year,account" }));
+        if (drop.length) th(await supabase.from("budgets").delete().in("id", drop));
+        setDb(d => ({ ...d, budgets: [...(d.budgets || []).filter(b => b.year !== Number(year)), ...keep.map(k => ({ ...k, months: k.months.map(v => Number(v) || 0) }))] }));
+        return true;
+      } catch (e) { return fail(e); }
     },
     /* ---- fixed asset register (migration 048, calc/depreciation.js) ---- */
     async saveFixedAsset(a) {

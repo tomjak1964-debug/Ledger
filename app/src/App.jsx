@@ -36,6 +36,7 @@ import SettingsView from "./views/Settings.jsx";
 import AccountsView from "./views/Accounts.jsx";
 import JournalEntriesView from "./views/JournalEntries.jsx";
 import FixedAssetsView from "./views/FixedAssets.jsx";
+import BudgetsView from "./views/Budgets.jsx";
 import BankReconciliationView from "./views/BankReconciliation.jsx";
 import CreditCardsView from "./views/CreditCards.jsx";
 import LineOfCreditView from "./views/LineOfCredit.jsx";
@@ -88,6 +89,7 @@ const NAV = [
       { k: "accounts", label: "Chart of Accounts", icon: ICONS.catalog },
       { k: "journal", label: "Journal Entries", icon: ICONS.reports },
       { k: "fixedAssets", label: "Fixed Assets", icon: ICONS.catalog },
+      { k: "budgets", label: "Budgets", icon: ICONS.reports },
       { k: "recon", label: "Bank Reconciliation", icon: ICONS.check },
       { k: "cards", label: "Credit Cards", icon: ICONS.money },
       { k: "loans", label: "Line of Credit", icon: ICONS.money },
@@ -110,6 +112,7 @@ const TITLES = {
   customers: ["Customers", "The companies you quote and invoice"], vendors: ["Vendors", "The vendors and subs you buy from"],
   catalog: ["Item Catalog", "Reusable quote line items"], settings: ["Settings", "Company info and defaults"],
   accounts: ["Chart of Accounts", "The general ledger accounts every document posts to"],
+  budgets: ["Budgets", "What you plan to earn and spend, by account and month"],
   fixedAssets: ["Fixed Assets", "What the business owns that lasts — cost, depreciation and book value"],
   journal: ["Journal Entries", "What you book to the ledger by hand — payroll, adjustments, depreciation"],
   recon: ["Bank Reconciliation", "Tick what cleared the bank until the statement and the books agree"],
@@ -307,6 +310,7 @@ export default function App({ session }) {
         {activeView === "accounts" && <AccountsView {...props} />}
         {activeView === "journal" && <JournalEntriesView {...props} />}
         {activeView === "fixedAssets" && <FixedAssetsView {...props} />}
+        {activeView === "budgets" && <BudgetsView {...props} />}
         {activeView === "recon" && <BankReconciliationView {...props} />}
         {activeView === "cards" && <CreditCardsView {...props} />}
         {activeView === "loans" && <LineOfCreditView {...props} />}

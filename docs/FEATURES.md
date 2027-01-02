@@ -1186,3 +1186,10 @@ numbers and **Audit Trail** records open the same way (not a deleted one). An ac
 Statement**, **Balance Sheet** or **Trial Balance** opens the General Ledger on that account (`initialAccount`) for
 the statement's dates — the balance-sheet ones from the start of the books to the as-of date, so the running balance
 ends on the figure clicked.
+
+**Budgets vs actuals** (Rev 2.30, migration 049, `calc/budget.js`): **System → Budgets** — a fiscal year's budget, one
+row per income / cost / expense account, twelve months across (both revenue and expenses positive); *Fill from <last
+year> actuals* with a % change, or type a yearly figure in Total to spread it evenly; Save writes the year in one go
+(rows brought to zero are removed). **Reports → Financial Statements → Budget vs Actual**: the income statement for
+the range against the budget for the same dates (partial months prorated by days) — actual, budget, over / (under) in
+green where it helps profit and red where it hurts, % of budget; account lines drill to the General Ledger.

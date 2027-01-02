@@ -63,7 +63,7 @@ What the tax return needs and an audit looks at. Work in this order.
 
 ## 7. Premier reporting — Tier 2 (agreed 2027-01-02, from `docs/RESEARCH-reports-and-features.md`)
 What a premier package is expected to have. Work in this order.
-- [ ] **Drill-down** — a report line opens what's behind it: a General Ledger, Journal or Audit Trail line its
+- [x] **Drill-down** (Rev 2.29) — a report line opens what's behind it: a General Ledger, Journal or Audit Trail line its
       invoice / bill / expense / journal entry; an Income Statement, Balance Sheet or Trial Balance account the
       General Ledger on that account for the same dates.
 - [x] **Journal report** (Rev 2.28, General Ledger group; in the year-end package).

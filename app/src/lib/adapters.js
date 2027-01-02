@@ -245,3 +245,8 @@ export const fixedAssetToRow = a => ({ id: a.id, name: a.name ?? "", category: a
   life_months: Math.max(0, Math.round(Number(a.lifeMonths) || 0)), asset_account: String(a.assetAccount ?? ""), accum_account: String(a.accumAccount ?? ""),
   expense_account: String(a.expenseAccount ?? ""), disposed: dateOrNull(a.disposed), disposal_price: a.disposalPrice === "" || a.disposalPrice == null ? null : num(a.disposalPrice),
   tax_method: a.taxMethod ?? "", tax_depreciation: a.taxDepreciation || {}, source_doc: a.sourceDoc ?? "" });
+
+// Budgets (migration 049): twelve monthly amounts per account per fiscal year.
+export const budgetFromRow = r => ({ id: r.id, year: Number(r.year), account: String(r.account || ""),
+  months: Array.from({ length: 12 }, (_, i) => num((r.months || [])[i])), notes: r.notes || "" });
+export const budgetToRow = b => ({ id: b.id, year: Number(b.year), account: String(b.account), months: Array.from({ length: 12 }, (_, i) => num((b.months || [])[i])), notes: b.notes ?? "" });

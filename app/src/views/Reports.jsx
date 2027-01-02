@@ -16,6 +16,7 @@ import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui
 import { supabase } from "../lib/supabaseClient.js";
 import { depreciationSchedule } from "../calc/depreciation.js";
 import { loanSchedule } from "../calc/loanSchedule.js";
+import { budgetVsActual } from "../calc/budget.js";
 import { payrollAccounts } from "../calc/close.js";
 import { PAYROLL_REF } from "../lib/payroll.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
@@ -66,6 +67,7 @@ export const REPORTS = {
   eq: { label: "Statement of Owner's Equity", blurb: "Capital at the start of the range, the net income, what the owners put in and took out, and capital at the end — tied to the balance sheet.", party: null, Render: OwnersEquityReport },
   dep: { label: "Depreciation Schedule", blurb: "Each fixed asset: cost, accumulated depreciation at the start, this period's book depreciation, book value at the end, disposals, and the tax depreciation your CPA recorded — tied to the ledger.", party: null, Render: DepreciationReport },
   loanSched: { label: "Loan Schedule", blurb: "Each loan and line of credit for the range: opening balance, draws, payments, interest and fees, closing balance — tied to the lender's statement.", party: null, Render: LoanScheduleReport },
+  bva: { label: "Budget vs Actual", blurb: "Each account's actual for the range against its budget (System → Budgets): the difference, and % of budget — favorable in green.", party: null, Render: BudgetVsActualReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
   bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
@@ -87,7 +89,7 @@ const CATEGORIES = [
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: ["payrollSum"] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "journal", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "dep", "loanSched", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "bva", "eq", "dep", "loanSched", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements", "loanSched"] },
@@ -938,6 +940,52 @@ function PayrollSummaryReport({ db, from, to, rangeLabel: label }) {
     <div className="card-body subtle" style={{ paddingTop: 10 }}>
       From the ledger's wage, payroll tax and payroll service accounts, however they were booked. Gross wages should equal ADP's Total Paid, and employer taxes its Employer Liability —
       the figures that tie to the W-2s and 941s. Payrolls come in under Journal Entries → Import Payroll (ADP).
+    </div>
+  </ReportCard>;
+}
+
+/* ---------- Budget vs Actual (calc/budget.js) ----------
+   The income statement for the range against the budget for the same dates
+   (partial months prorated by days): actual, budget, over / (under), % of
+   budget — green where the difference helps profit, red where it hurts. */
+function BudgetVsActualReport({ db, from, to, rangeLabel: label, drill }) {
+  const end = to || todayISO(), start = from || end.slice(0, 4) + "-01-01";
+  const r = budgetVsActual(db, start, end);
+  const hasBudget = (db.budgets || []).length > 0;
+  const line = (name, x, opts = {}) => {
+    const diff = round2(x.actual - x.budget), pct = Math.abs(x.budget) > 0.005 ? (x.actual / x.budget) * 100 : null;
+    const good = opts.income ? diff >= 0 : diff <= 0;
+    const top = opts.top ? { borderTop: "2px solid var(--ink)" } : {};
+    return <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
+      <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...top }} className={opts.indent && !opts.bold ? "subtle" : ""}>
+        <Drill on={drill && opts.acct ? () => drill(opts.acct, start, end) : null} title="Open this account in the General Ledger">{name}</Drill></td>
+      <td className="num" style={top}>{money(x.actual)}</td><td className="num" style={top}>{money(x.budget)}</td>
+      <td className="num" style={{ ...top, color: Math.abs(diff) < 0.005 ? undefined : good ? "var(--pos)" : "var(--neg)" }}>{money(diff)}</td>
+      <td className="num subtle" style={top}>{pct == null ? "—" : pct.toFixed(1) + "%"}</td></tr>;
+  };
+  const section = (title, rows, total, income) => [
+    <tr key={title}><td colSpan={5} style={{ fontWeight: 700, paddingTop: 16 }}>{title}</td></tr>,
+    ...rows.map(x => line(x.account.name || x.account.number, x, { indent: true, key: x.account.number, acct: x.account.number, income })),
+    line("Total " + title, total, { bold: true, indent: true, income }),
+  ];
+  const exportCSV = () => downloadCSV("budget-vs-actual", ["Line", "Actual", "Budget", "Over / (Under)", "% of Budget"], [
+    ...[["Revenues", r.revenues, r.totRev], ["Cost of Sales", r.cos, r.totCos], ["Expenses", r.expenses, r.totExp]].flatMap(([t, rows, tot]) => [[t],
+      ...rows.map(x => [x.account.name, x.actual.toFixed(2), x.budget.toFixed(2), x.diff.toFixed(2), x.pct == null ? "" : x.pct.toFixed(1)]),
+      ["Total " + t, tot.actual.toFixed(2), tot.budget.toFixed(2), round2(tot.actual - tot.budget).toFixed(2), ""]]),
+    ["Net Income", r.net.actual.toFixed(2), r.net.budget.toFixed(2), round2(r.net.actual - r.net.budget).toFixed(2), ""]], label);
+  return <ReportCard title={basisTitle(db, "Budget vs Actual") + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={label}
+    right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
+    {!hasBudget && <div className="card-body subtle" style={{ paddingBottom: 0 }}>No budget entered yet — set one up under System → Budgets (it can start from last year's actuals).</div>}
+    <table><thead><tr><th></th><th className="num">Actual</th><th className="num">Budget</th><th className="num">Over / (Under)</th><th className="num">% of Budget</th></tr></thead>
+      <tbody>
+        {section("Revenues", r.revenues, r.totRev, true)}
+        {r.cos.length > 0 && section("Cost of Sales", r.cos, r.totCos, false)}
+        {line("Gross Profit", r.gross, { bold: true, top: true, income: true })}
+        {section("Expenses", r.expenses, r.totExp, false)}
+        {line("Net Income", r.net, { bold: true, top: true, income: true })}
+      </tbody></table>
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      Green where the difference helps profit (more revenue, less cost), red where it hurts. A range that covers part of a month takes that share of the month's budget by days.
     </div>
   </ReportCard>;
 }

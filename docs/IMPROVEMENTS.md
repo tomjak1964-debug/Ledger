@@ -22,8 +22,8 @@ list, not the conversation.
       waiting on Tom's OK because it touches locked months.
 - [x] **Cash-flow forecast** (Rev 1.93) on the dashboard — next 4–8 weeks: invoices by due date in; bills due,
       payroll, line-of-credit payment, card balances out; the low point.
-- [ ] **PNC Payments API** (instant payments from Ledger + bank feed) — blocked: Tom to ask PNC about the
-      API channel, cost, approval in PINACLE, limits; then a Developer Portal sandbox app.
+- [—] **PNC Payments API / bank feed** — not available: PNC told Tom (2027-01-02) the company isn't big enough for
+      developer API access. Statements stay imported by file (PDF / CSV), which the reconciliation already reads.
 
 ## 3. Year-end (January)
 - [x] **W-9s:** R&H Witt Inc, Tailored Controls Design LLC, Unlimited Technologies have no Tax ID (none paid

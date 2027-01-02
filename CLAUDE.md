@@ -308,8 +308,7 @@ What's built, one line each; the detail of every entry is in **`docs/FEATURES.md
 - Not built (candidates for next work)
 
 **Not built yet:** refunds (returning cash rather than crediting) · partial invoicing of an SO · attachments / receipt
-photos · quote line-item reordering · a live bank feed (statements are imported by file; see the PNC API note in
-`docs/IMPROVEMENTS.md`) · undo · Capacitor store apps.
+photos · quote line-item reordering · a live bank feed (PNC won't give API access to a company this size — statements are imported by file) · undo · Capacitor store apps.
 
 ## Lists, Excel and reports
 

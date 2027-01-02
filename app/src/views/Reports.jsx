@@ -37,6 +37,12 @@ import { BankRegisterReport, OutstandingReport, CardStatementsReport, CardActivi
    Every report declares which party filter applies to it; `party: null` means
    the report is company-wide and a customer/vendor filter would misrepresent it
    (a P&L can't attribute overhead to one customer). */
+// A report line that opens what's behind it — a document, or the ledger for an account. Plain text when there's
+// nothing to open (the year-end package draws reports without it). Reads as text in the PDF.
+const Drill = ({ on, children, title }) => on
+  ? <a href="#" className="drill" title={title || "Open"} onClick={e => { e.preventDefault(); on(); }}>{children}</a> : <>{children}</>;
+const SOURCE_TITLE = { invoice: "Open the invoice", credit: "Open the credit note", receipt: "Open the invoice it paid", bill: "Open the bill", payment: "Open the bill it paid", expense: "Open the expense", journal: "Open the journal entry" };
+
 export const REPORTS = {
   // Profit & Loss is the Income Statement under its other name — one report,
   // one profit figure from the general ledger. (Until Rev 2.22 it was a
@@ -89,13 +95,14 @@ const CATEGORIES = [
   { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every change to the books, and every email sent from Ledger.", reports: ["audit", "emails"] },
 ];
 
-export default function ReportsView({ db, toast, reportRequest }) {
+export default function ReportsView({ db, toast, reportRequest, openSource }) {
   const [catKey, setCatKey] = useState("ar");
   const reportRef = useRef();   // the report as shown — its PDF (lib/reportPdf.js) is drawn from its tables
   const [pdfView, setPdfView] = useState(null);   // { blob, filename } on screen with Print / Save
   const [emailing, setEmailing] = useState(false);
   const [making, setMaking] = useState(false);
   const [rptKey, setRptKey] = useState("");
+  const [glAccount, setGlAccount] = useState("");   // the account a statement line drilled into
   // Every report opens on Year to Date (Jan 1 through today).
   const [preset, setPreset] = useState("ytd");
   const [custom, setCustom] = useState(defaultCustom);
@@ -105,7 +112,13 @@ export default function ReportsView({ db, toast, reportRequest }) {
   const rpt = REPORTS[rptKey];
   const [from, to] = rangeFor(preset, custom);
   const pickCat = (k) => { setCatKey(k); setRptKey(""); };
-  const openReport = (k) => { setRptKey(k); setPartyId(""); setPreset("ytd"); };
+  const openReport = (k) => { setRptKey(k); setPartyId(""); setPreset("ytd"); setGlAccount(""); };
+  // A statement's account line opens the General Ledger on that account for the same dates.
+  const drill = (account, dFrom, dTo) => {
+    setCatKey("gl"); setRptKey("gl"); setPartyId(""); setGlAccount(String(account));
+    setPreset("range"); setCustom({ from: dFrom || "", to: dTo || "" });
+    document.querySelector(".main")?.scrollTo(0, 0);
+  };
   // Opened from another page on a given report and dates (Month-End Close's year-end links).
   useEffect(() => {
     if (!reportRequest?.report || !REPORTS[reportRequest.report]) return;
@@ -180,7 +193,7 @@ export default function ReportsView({ db, toast, reportRequest }) {
           {rpt.asOf && <p className="subtle no-print" style={{ margin: "-6px 0 14px" }}>
             Aging is calculated as of the end of the selected range ({fmtDate(asOf)}).
           </p>}
-          <div ref={reportRef}><rpt.Render db={db} from={from} to={to} asOf={asOf} partyId={partyId} rangeLabel={headLabel} partyLine={partyLine} rpt={rpt} /></div>
+          <div ref={reportRef}><rpt.Render db={db} from={from} to={to} asOf={asOf} partyId={partyId} rangeLabel={headLabel} partyLine={partyLine} rpt={rpt} drill={drill} openSource={openSource} initialAccount={glAccount} /></div>
         </>}
     </div>
     {pdfView && <PdfView blob={pdfView.blob} filename={pdfView.filename} autoPrint onClose={() => setPdfView(null)} />}
@@ -562,8 +575,9 @@ function Statements({ db, partyId }) {
    Posted from the documents (calc/gl.js): one block per account with activity,
    an opening balance from everything before the range, and a running balance.
    Pick one account or see them all. */
-function GeneralLedgerReport({ db, from, to, rangeLabel: label }) {
-  const [account, setAccount] = useState("");
+function GeneralLedgerReport({ db, from, to, rangeLabel: label, initialAccount = "", openSource }) {
+  const [account, setAccount] = useState(initialAccount);
+  useEffect(() => { setAccount(initialAccount || ""); }, [initialAccount]);
   const chart = ledgerAccounts(db);
   const r = generalLedger(db, { from, to, account });
   const exportCSV = () => downloadCSV("general-ledger",
@@ -589,7 +603,8 @@ function GeneralLedgerReport({ db, from, to, rangeLabel: label }) {
           <tbody>
             <tr><td className="subtle">{from ? fmtDate(from) : "—"}</td><td className="subtle" colSpan={2}>Opening balance</td><td colSpan={2}></td><td className="num subtle">{money(b.opening)}</td></tr>
             {b.rows.map((x, i) => <tr key={i}>
-              <td className="subtle nowrap">{fmtDate(x.date)}</td><td>{x.memo}</td><td className="subtle">{x.party || "—"}</td>
+              <td className="subtle nowrap">{fmtDate(x.date)}</td>
+              <td><Drill on={openSource && SOURCE_TITLE[x.source?.type] ? () => openSource(x.source) : null} title={SOURCE_TITLE[x.source?.type]}>{x.memo}</Drill></td><td className="subtle">{x.party || "—"}</td>
               <td className="num">{x.debit ? money(x.debit) : ""}</td><td className="num">{x.credit ? money(x.credit) : ""}</td>
               <td className="num" style={{ fontWeight: 600 }}>{money(x.balance)}</td>
             </tr>)}
@@ -602,7 +617,7 @@ function GeneralLedgerReport({ db, from, to, rangeLabel: label }) {
 }
 
 /* ---------- Trial Balance ---------- */
-function TrialBalanceReport({ db, asOf }) {
+function TrialBalanceReport({ db, asOf, drill }) {
   const r = trialBalance(db, asOf);
   const { sorted: tbRows, sort, onSort } = useTableSort(r.rows, {
     number: x => x.account.number, name: x => x.account.name || "", type: x => x.account.type || "", debit: x => x.debit, credit: x => x.credit,
@@ -623,7 +638,8 @@ function TrialBalanceReport({ db, asOf }) {
         <SortTh label="Credit" col="credit" sort={sort} onSort={onSort} num /></tr></thead>
         <tbody>
           {tbRows.map(x => <tr key={x.account.number}>
-            <td className="mono" style={{ fontWeight: 600 }}>{x.account.number}</td><td>{x.account.name}</td><td className="subtle">{x.account.type}</td>
+            <td className="mono" style={{ fontWeight: 600 }}>{x.account.number}</td>
+            <td><Drill on={drill ? () => drill(x.account.number, "", asOf) : null} title="Open this account in the General Ledger">{x.account.name}</Drill></td><td className="subtle">{x.account.type}</td>
             <td className="num">{x.debit ? money(x.debit) : ""}</td><td className="num">{x.credit ? money(x.credit) : ""}</td>
           </tr>)}
           <tr><td style={{ fontWeight: 700 }} colSpan={3}>Total</td>
@@ -646,7 +662,7 @@ function fiscalYearStartBefore(db, asOf) {
   while (endOf(y) >= asOf) y--;
   return endOf(y);
 }
-export function BalanceSheetReport({ db, asOf, initialLayout = "single" }) {
+export function BalanceSheetReport({ db, asOf, initialLayout = "single", drill }) {
   const [layout, setLayout] = useState(initialLayout);
   const dates = layout === "compare" ? [fiscalYearStartBefore(db, asOf), asOf] : [asOf];
   const r = balanceSheetColumns(db, dates);
@@ -654,14 +670,15 @@ export function BalanceSheetReport({ db, asOf, initialLayout = "single" }) {
   const cells = (vals, opts = {}) => [...vals, ...(change ? [round2(vals[1] - vals[0])] : [])].map((v, i) =>
     <td key={i} className={"num" + (change && i === 2 ? " subtle" : "")} style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v)}</td>);
   const line = (name, vals, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
-    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>{name}</td>
+    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>
+      <Drill on={drill && opts.acct ? () => drill(opts.acct, "", asOf) : null} title="Open this account in the General Ledger">{name}</Drill></td>
     {cells(vals, opts)}
   </tr>;
   const width = 1 + n + (change ? 1 : 0);
   const heading = (title, big) => <tr key={"h" + title}><td colSpan={width} style={{ fontWeight: 700, paddingTop: big ? 18 : 12, ...(big ? { textTransform: "uppercase", letterSpacing: ".04em" } : {}) }}>{title}</td></tr>;
   const section = sec => [
     heading(sec.label),
-    ...sec.rows.map(x => line(x.account.name || x.account.number, x.amounts, { indent: true, key: x.account.number })),
+    ...sec.rows.map(x => line(x.account.name || x.account.number, x.amounts, { indent: true, key: x.account.number, acct: x.account.number })),
     ...(sec.key === "capital" ? [line("Net Income", r.netIncome, { indent: true, key: "net" })] : []),
     line("Total " + sec.label, sec.key === "capital" ? r.totalCapital : sec.totals, { bold: true, indent: true }),
   ];
@@ -855,7 +872,7 @@ function LoanScheduleReport({ db, from, to, rangeLabel: label }) {
    Every journal entry in the range with its lines — hand entries, payroll,
    depreciation, and those posted from bank, card and loan statements. Sorts by
    entry, date, reference, memo or amount; each entry's lines stay under it. */
-function JournalReport({ db, from, to, rangeLabel: label }) {
+function JournalReport({ db, from, to, rangeLabel: label, openSource }) {
   const entries = (db.journalEntries || []).filter(j => (!from || j.date >= from) && (!to || j.date <= to));
   const amt = j => round2((j.lines || []).reduce((s, l) => s + (Number(l.debit) || 0), 0));
   const { sorted, sort, onSort } = useTableSort(entries, {
@@ -872,7 +889,7 @@ function JournalReport({ db, from, to, rangeLabel: label }) {
         <SortTh label="Memo / account" col="memo" sort={sort} onSort={onSort} />
         <th className="num">Debit</th><SortTh label="Credit" col="amount" sort={sort} onSort={onSort} num /></tr></thead>
         <tbody>{sorted.map(j => <Fragment key={j.id}>
-          <tr style={{ background: "var(--canvas)" }}><td className="mono" style={{ fontWeight: 600 }}>{j.number || "—"}</td><td className="nowrap">{fmtDate(j.date)}</td>
+          <tr style={{ background: "var(--canvas)" }}><td className="mono" style={{ fontWeight: 600 }}><Drill on={openSource ? () => openSource({ type: "journal", id: j.id }) : null} title="Open the journal entry">{j.number || "—"}</Drill></td><td className="nowrap">{fmtDate(j.date)}</td>
             <td className="mono subtle">{j.ref || "—"}</td><td style={{ fontWeight: 600 }}>{j.memo || "—"}</td><td className="num" style={{ fontWeight: 600 }}>{money(amt(j))}</td><td className="num" style={{ fontWeight: 600 }}>{money(amt(j))}</td></tr>
           {(j.lines || []).map((l, i) => <tr key={i}><td></td><td></td><td></td>
             <td style={{ paddingLeft: 28 }} className="subtle">{accountLabel(db, l.account)}{l.desc ? " — " + l.desc : ""}</td>
@@ -932,7 +949,7 @@ function PayrollSummaryReport({ db, from, to, rangeLabel: label }) {
    against the same dates a year earlier, with the change; and month by month
    with a total. Titled with its basis ("— Cash Basis"), as cash-basis
    statements should be. */
-function IncomeStatementReport({ db, from, to, rangeLabel: label, rpt, initialLayout = "ytd" }) {
+function IncomeStatementReport({ db, from, to, rangeLabel: label, rpt, initialLayout = "ytd", drill }) {
   const [layout, setLayout] = useState(initialLayout);
   const end = to || todayISO(), start = from || end.slice(0, 4) + "-01-01";
   const ytdFrom = end.slice(0, 4) + "-01-01";
@@ -958,13 +975,14 @@ function IncomeStatementReport({ db, from, to, rangeLabel: label, rpt, initialLa
     : layout === "prior" ? [cols[0].label, cols[1].label, "$ Change", "% Change"] : cols.map(c => c.label);
   const muted = i => (layout === "ytd" && (i === 1 || i === 3)) || (layout === "prior" && i >= 2) || (layout === "months" && false);
   const line = (name, vals, opts = {}) => <tr key={name + (opts.key || "")} style={opts.bold ? { fontWeight: 700 } : undefined}>
-    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>{name}</td>
+    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>
+      <Drill on={drill && opts.acct ? () => drill(opts.acct, start, end) : null} title="Open this account in the General Ledger">{name}</Drill></td>
     {valuesOf(vals).map((v, i) => <td key={i} className={"num" + (muted(i) ? " subtle" : "")} style={{ ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}),
       ...(layout === "months" && i === cols.length - 1 ? { fontWeight: 700 } : {}) }}>{v}</td>)}
   </tr>;
   const section = (title, rows, total, totalLabel) => [
     <tr key={title}><td colSpan={heads.length + 1} style={{ fontWeight: 700, paddingTop: 16 }}>{title}</td></tr>,
-    ...rows.map(x => line(x.account.name || x.account.number, x.values, { indent: true, key: x.account.number })),
+    ...rows.map(x => line(x.account.name || x.account.number, x.values, { indent: true, key: x.account.number, acct: x.account.number })),
     line(totalLabel, total, { bold: true, indent: true }),
   ];
   const exportCSV = () => downloadCSV(layout === "months" ? "income-statement-by-month" : layout === "prior" ? "income-statement-vs-prior-year" : "income-statement", ["Line", ...heads], [
@@ -1129,7 +1147,8 @@ function Vendor1099Report({ db, to, partyId, partyLine, initialDetail = true }) 
    insert, update and delete on the books — whoever or whatever made it (the app,
    an edge function, a data fix on the server, shown as "database"). Fetched for
    the date range only, a page at a time, since it only grows. */
-function AuditTrailReport({ db, from, to, rangeLabel: label }) {
+const AUDIT_SOURCE = { invoices: "invoice", bills: "bill", expenses: "expense", journal_entries: "journal", payments: "receipt" };
+function AuditTrailReport({ db, from, to, rangeLabel: label, openSource }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
@@ -1198,7 +1217,8 @@ function AuditTrailReport({ db, from, to, rangeLabel: label }) {
                 <td className="subtle nowrap">{when(r.at)}</td>
                 <td style={{ wordBreak: "break-word" }}>{r.user_email || "—"}</td>
                 <td><span className={"badge " + (ACTION[r.action] || ["gray"])[0]}><span className="dot"></span>{(ACTION[r.action] || [, r.action])[1]}</span></td>
-                <td><div style={{ fontWeight: 600 }}>{AUDIT_TABLES[r.table_name] || r.table_name}</div><div className="mono subtle" style={{ fontSize: 12 }}>{r.label}</div></td>
+                <td><div style={{ fontWeight: 600 }}>{AUDIT_TABLES[r.table_name] || r.table_name}</div><div className="mono subtle" style={{ fontSize: 12 }}>
+                  <Drill on={openSource && r.action !== "delete" && AUDIT_SOURCE[r.table_name] ? () => openSource({ type: AUDIT_SOURCE[r.table_name], id: r.row_id }) : null}>{r.label}</Drill></div></td>
                 <td className="nowrap">{r.doc_date ? fmtDate(r.doc_date) : "—"}
                   {r.in_locked_period && <div><span className="badge red" title="Dated on or before the lock date when it changed"><span className="dot"></span>Locked month</span></div>}</td>
                 <td className="mono" style={{ fontSize: 12, whiteSpace: "pre-line", wordBreak: "break-word" }}>{changeText(r) || "—"}</td>

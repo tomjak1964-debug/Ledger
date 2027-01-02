@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { uid, todayISO, money, fmtDate, sum } from "../lib/helpers.js";
 import { round2 } from "../calc/ledger.js";
 import { accountLabel } from "../calc/accounts.js";
@@ -20,8 +20,15 @@ const totals = lines => {
   return { debits, credits, diff: round2(debits - credits) };
 };
 
-export default function JournalEntriesView({ db, actions, toast, readOnly }) {
+export default function JournalEntriesView({ db, actions, toast, readOnly, editRequest, clearEditRequest }) {
   const [edit, setEdit] = useState(null);
+  // Opened from a report line (App's openSource → editRequest).
+  useEffect(() => {
+    if (editRequest?.kind !== "journal") return;
+    const j = (db.journalEntries || []).find(x => x.id === editRequest.id);
+    if (j) setEdit({ ...j, lines: (j.lines || []).map(l => ({ ...l })) });
+    clearEditRequest?.();
+  }, [editRequest]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payroll, setPayroll] = useState(false);
   const entries = db.journalEntries || [];
   const f = useFilters();

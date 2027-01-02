@@ -56,7 +56,22 @@ What the tax return needs and an audit looks at. Work in this order.
       recorded as the CPA decides.
 - [x] **Loan schedule / year summary** (Rev 2.27) — line of credit (and any loan): opening, advances, payments, interest and
       fees, closing, tied to the December statement.
-- [ ] **Year-end package for the CPA** — one button: Income Statement, comparative Balance Sheet, Trial Balance,
+- [x] **Year-end package for the CPA** (Rev 2.28; Month-End Close → Year-End) — one button: Income Statement, comparative Balance Sheet, Trial Balance,
       equity statement, GL detail, journal report, 1099 summary, loan summary, payroll summary, December
       reconciliations, A/R and A/P at 12/31 — one PDF plus an Excel workbook; with the audit trail it also answers an
       IRS records request.
+
+## 7. Premier reporting — Tier 2 (agreed 2027-01-02, from `docs/RESEARCH-reports-and-features.md`)
+What a premier package is expected to have. Work in this order.
+- [ ] **Drill-down** — a report line opens what's behind it: a General Ledger, Journal or Audit Trail line its
+      invoice / bill / expense / journal entry; an Income Statement, Balance Sheet or Trial Balance account the
+      General Ledger on that account for the same dates.
+- [x] **Journal report** (Rev 2.28, General Ledger group; in the year-end package).
+- [ ] **Budgets vs actuals** — a yearly budget by account and month; the Income Statement against it.
+- [ ] **P&L by customer / by job** — revenue and direct cost by customer for a range (Job Costing covers jobs).
+- [ ] **Use tax** — flag taxable purchases made without Michigan tax; a use-tax accrual report for the 5080 / 5081.
+- [ ] **Tax-return tags (M-1 helper)** — mark accounts or lines as 50% meals, penalties, officer life insurance, so
+      the CPA gets the book-to-tax items.
+- [ ] **Accountant access** — a read-only login for the CPA (the Viewer role nearly does it) and a report of
+      changes made to locked periods (the audit trail flags them).
+- [x] **Payroll import (ADP)** (Rev 2.23 — see section 2) and **Payroll Summary** (Rev 2.28).

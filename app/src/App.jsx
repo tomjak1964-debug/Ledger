@@ -175,6 +175,18 @@ export default function App({ session }) {
     setEditRequest({ kind, id: rec.id });
     go(kind === "contact" ? (rec.type === "vendor" ? "vendors" : "customers") : RECORD_VIEW[kind]);
   };
+  // A report line's document (a ledger posting's source — calc/gl.js): the invoice, bill, expense or journal entry
+  // behind it, opened where its own page opens it. A receipt or payment opens the document it was applied to.
+  const openSource = (src) => {
+    if (!src?.id) return;
+    const withPay = list => (list || []).find(d => (d.payments || []).some(p => p.id === src.id));
+    if (src.type === "invoice" || src.type === "credit") { const inv = db.invoices.find(x => x.id === src.id); if (inv) openDoc("invoice", inv); return; }
+    if (src.type === "receipt") { const inv = withPay(db.invoices); if (inv) openDoc("invoice", inv); return; }
+    if (src.type === "bill") { const b = db.bills.find(x => x.id === src.id); if (b) openRecord("bill", b); return; }
+    if (src.type === "payment") { const b = withPay(db.bills); if (b) openRecord("bill", b); return; }
+    if (src.type === "expense") { setEditRequest({ kind: "expense", id: src.id }); go("expenses"); return; }
+    if (src.type === "journal") { setEditRequest({ kind: "journal", id: src.id }); go("journal"); return; }
+  };
   // "contacts" was the combined page before Customers and Vendors split; a stale link lands on Customers.
   // The page area scrolls on its own (the sidebar stays put), so a new page
   // starts at its top by scrolling .main, not the window.
@@ -222,7 +234,7 @@ export default function App({ session }) {
   const readOnly = !canWrite(member, NAV_AREA[activeView]);
 
   const [t, sub] = TITLES[activeView];
-  const props = { db, actions, toast, openDoc, go, session, readOnly, isAdmin: admin, member, editRequest, clearEditRequest: () => setEditRequest(null) };
+  const props = { db, actions, toast, openDoc, openSource, go, session, readOnly, isAdmin: admin, member, editRequest, clearEditRequest: () => setEditRequest(null) };
 
   return <div className={cls("app", !menuOut && "menu-in")}>
     {/* On a phone the open menu covers part of the page; a tap on the page

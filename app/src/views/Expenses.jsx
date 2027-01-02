@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { uid, money, fmtDate, todayISO, sum, nameOf, EXPENSE_CATS, pickable } from "../lib/helpers.js";
 import { useFilters } from "../components/useFilters.jsx";
 import { Ico, ICONS, Empty, Modal, Field, SortTh, useTableSort } from "../components/ui.jsx";
@@ -7,8 +7,15 @@ import AccountSelect from "../components/AccountSelect.jsx";
 import JobCostPicker from "../components/JobCostPicker.jsx";
 import { expenseAccountOfExpense, accountLabel, accountSettings } from "../calc/accounts.js";
 
-export default function ExpensesView({ db, actions, toast, readOnly }) {
+export default function ExpensesView({ db, actions, toast, readOnly, editRequest, clearEditRequest }) {
   const [edit, setEdit] = useState(null);
+  // Opened from a report line (App's openSource → editRequest).
+  useEffect(() => {
+    if (editRequest?.kind !== "expense") return;
+    const rec = db.expenses.find(x => x.id === editRequest.id);
+    if (rec) { if (readOnly) toast(`${rec.vendor || "Expense"} · ${fmtDate(rec.date)} · ${money(rec.amount)}`); else setEdit({ ...rec }); }
+    clearEditRequest?.();
+  }, [editRequest]);   // eslint-disable-line react-hooks/exhaustive-deps
   const vendors = db.contacts.filter(c => c.type === "vendor");
   const save = async (x) => { if (await actions.saveExpense(x)) { setEdit(null); toast("Expense saved"); } };
   const del = async (id) => {

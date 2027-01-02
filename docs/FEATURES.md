@@ -1177,3 +1177,12 @@ drawn off-screen in the layout the CPA needs (`initialLayout` / `initialDetail` 
 with the screen. Two reports were added for it: **Journal** (General Ledger group — every entry with its lines) and
 **Payroll Summary** (Payroll group — month by month gross wages, employer taxes, service fees from the ledger, and
 the ADP imports).
+
+**Drill-down** (Rev 2.29): report lines open what's behind them (`Drill` in `views/Reports.jsx`, styled `a.drill`; plain
+text in a PDF and in the year-end package). A **General Ledger** posting opens its document — `openSource` in
+`App.jsx`: an invoice or credit note in its viewer, a receipt the invoice it paid, a bill or a payment the bill, an
+expense or a journal entry in its editor (Expenses and Journal Entries now take an `editRequest`). **Journal** entry
+numbers and **Audit Trail** records open the same way (not a deleted one). An account line on the **Income
+Statement**, **Balance Sheet** or **Trial Balance** opens the General Ledger on that account (`initialAccount`) for
+the statement's dates — the balance-sheet ones from the start of the books to the as-of date, so the running balance
+ends on the figure clicked.

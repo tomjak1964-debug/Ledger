@@ -39,7 +39,7 @@ const th = (res) => { if (res.error) throw res.error; return res.data; };
 
 async function fetchAll() {
   const [settings, sequences, contacts, catalog, quotes, qli, sos, soli, invoices, invli, payments, bills, expenses,
-    people, machineTypes, proposals, orgs, members, audit, tasks, timeCats, timeEntries, attachments, pos, poli, accounts, journal, recons, cleared, jobCosts, serviceReports, cardStatements, bankInfo, emailLog, loanStatements, recurring] = await Promise.all([
+    people, machineTypes, proposals, orgs, members, audit, tasks, timeCats, timeEntries, attachments, pos, poli, accounts, journal, recons, cleared, jobCosts, serviceReports, cardStatements, bankInfo, emailLog, loanStatements, recurring, fixedAssets] = await Promise.all([
     supabase.from("settings").select("*").maybeSingle(),
     supabase.from("org_sequences").select("*"),
     supabase.from("contacts").select("*").order("created_at"),
@@ -79,6 +79,7 @@ async function fetchAll() {
     supabase.from("email_log").select("*").order("sent_at", { ascending: false }).limit(5000),
     supabase.from("loan_statements").select("*").order("closing_date", { ascending: false }),   // migration 042
     supabase.from("recurring").select("*").order("next_date"),                                    // migration 043
+    supabase.from("fixed_assets").select("*").order("in_service"),                                // migration 048
   ]);
   return {
     settingsRow: th(settings), sequences: th(sequences),
@@ -107,7 +108,8 @@ async function fetchAll() {
     bankInfo: bankInfo && !bankInfo.error ? (bankInfo.data?.data || null) : null,                 // migration 037
     emailLog: emailLog && !emailLog.error ? (emailLog.data || []) : [],
     loanStatements: loanStatements && !loanStatements.error ? (loanStatements.data || []) : [],   // migration 042
-    recurring: recurring && !recurring.error ? (recurring.data || []) : [],                       // migration 043                         // migration 040
+    recurring: recurring && !recurring.error ? (recurring.data || []) : [],
+    fixedAssets: fixedAssets && !fixedAssets.error ? (fixedAssets.data || []) : [],              // migration 048                       // migration 043                         // migration 040
   };
 }
 
@@ -154,6 +156,7 @@ function assemble(raw) {
     cardStatements: (raw.cardStatements || []).map(A.cardStatementFromRow),
     loanStatements: (raw.loanStatements || []).map(A.loanStatementFromRow),
     recurring: (raw.recurring || []).map(A.recurringFromRow),
+    fixedAssets: (raw.fixedAssets || []).map(A.fixedAssetFromRow),
   };
 }
 
@@ -1539,6 +1542,29 @@ export function useLedger(session, onError) {
         } catch (_) { /* reported below */ }
         return fail(e);
       }
+    },
+    /* ---- fixed asset register (migration 048, calc/depreciation.js) ---- */
+    async saveFixedAsset(a) {
+      try {
+        if (!(a.name || "").trim()) throw new Error("Name the asset.");
+        if (!(Number(a.cost) > 0)) throw new Error("Enter what it cost.");
+        if (a.method !== "none") {
+          if (!a.inService) throw new Error("Enter the date it was placed in service — depreciation starts that month.");
+          if (!(Number(a.lifeMonths) > 0)) throw new Error("Enter its life in years.");
+          if (!a.accumAccount || !a.expenseAccount) throw new Error("Pick the accumulated depreciation and depreciation expense accounts.");
+        }
+        const rec = { ...a, id: a.id || uid(), name: a.name.trim() };
+        th(await supabase.from("fixed_assets").upsert(A.fixedAssetToRow(rec)));
+        setDb(d => ({ ...d, fixedAssets: upsertList(d.fixedAssets || [], rec) }));
+        return rec;
+      } catch (e) { return fail(e); }
+    },
+    async deleteFixedAsset(id) {
+      try {
+        th(await supabase.from("fixed_assets").delete().eq("id", id));
+        setDb(d => ({ ...d, fixedAssets: (d.fixedAssets || []).filter(x => x.id !== id) }));
+        return true;
+      } catch (e) { return fail(e); }
     },
     /* ---- recurring invoices and bills (migration 043, calc/recurring.js) ---- */
     async saveRecurring(r) {

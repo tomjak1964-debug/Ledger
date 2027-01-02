@@ -1142,3 +1142,17 @@ accounts that stay open — paid-in capital, stock), **distributions** (equity t
 checked against the balance sheet's Total Capital that day (badge: *Ties to the balance sheet*). Year-end closing
 entries are left out of the activity since they only move amounts between equity accounts, so a range across a
 year-end still ties. The book side of the return's M-2 / capital-account schedules.
+
+**Fixed assets and depreciation** (Rev 2.26, migration 048, `calc/depreciation.js`, `views/FixedAssets.jsx`; System →
+Fixed Assets): a register of what the business owns that lasts — name, category, serial, bought / placed in service,
+cost, salvage, business-use %, book method (straight line, or not depreciated for land), life, the asset /
+accumulated depreciation / expense accounts (default 1500 / 1900 / 7050), the bill it was bought on, disposal date and
+price, and the **tax depreciation the CPA takes**, recorded per year with its method (Ledger keeps it, doesn't compute
+it). Book depreciation: (cost − salvage) × business use, spread monthly over the life from the month placed in
+service, stopping at the disposal month. **Post Depreciation** books one journal entry through a month-end (ref
+`Depreciation`): Dr each asset's expense, Cr its accumulated depreciation, for what's due and not yet posted — each
+line carries `assetId`, so posting again adds only the difference; a locked month is refused. A disposal's removal
+and gain / loss is booked by journal entry (the dialog says how). **Reports → Financial Statements → Depreciation
+Schedule**: per asset, cost, accumulated at the start, the period's depreciation, accumulated and book value at the
+end, the CPA's tax figure for the year — and the tie to the ledger (register cost against the fixed asset accounts;
+worked-out depreciation against what's posted).

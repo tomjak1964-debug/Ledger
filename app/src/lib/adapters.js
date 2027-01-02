@@ -187,7 +187,8 @@ export const accountFromRow = r => ({ id: r.id, number: String(r.number ?? ""), 
 // A line may also name a job and a job-cost category (salesOrderId,
 // costCategory) so a reallocation lands in Job Costing; both are optional.
 const journalLine = l => ({ id: l.id || crypto.randomUUID(), account: String(l.account ?? "").trim(), desc: l.desc ?? "", debit: num(l.debit), credit: num(l.credit),
-  ...(l.salesOrderId ? { salesOrderId: l.salesOrderId, costCategory: l.costCategory || "" } : {}) });
+  ...(l.salesOrderId ? { salesOrderId: l.salesOrderId, costCategory: l.costCategory || "" } : {}),
+  ...(l.assetId ? { assetId: l.assetId } : {}) });   // depreciation lines name their fixed asset (migration 048)
 // Job costs booked by hand (migration 028).
 export const jobCostToRow = c => ({ id: c.id, sales_order_id: c.salesOrderId, date: dateOrNull(c.date), category: c.category || "other", description: c.description ?? "", hours: num(c.hours), amount: num(c.amount), source: c.source || "manual" });
 export const jobCostFromRow = r => ({ id: r.id, salesOrderId: r.sales_order_id, date: r.date || "", category: r.category || "other", description: r.description || "", hours: num(r.hours), amount: num(r.amount), source: r.source || "manual" });
@@ -231,3 +232,16 @@ export const cardStatementFromRow = r => ({ id: r.id, cardAccount: String(r.card
   periodFrom: r.period_from || "", previousBalance: r.previous_balance == null ? null : num(r.previous_balance), newBalance: r.new_balance == null ? null : num(r.new_balance),
   businessTotal: num(r.business_total), personalTotal: num(r.personal_total), lines: (Array.isArray(r.lines) ? r.lines : []).map(cardLine),
   drawEntryId: r.draw_entry_id || "", openingEntryId: r.opening_entry_id || "", createdAt: r.created_at });
+
+// Fixed asset register (migration 048).
+export const fixedAssetFromRow = r => ({ id: r.id, name: r.name || "", category: r.category || "", serial: r.serial || "", notes: r.notes || "",
+  acquired: r.acquired || "", inService: r.in_service || "", cost: num(r.cost), salvage: num(r.salvage), businessUsePct: r.business_use_pct == null ? 100 : num(r.business_use_pct),
+  method: r.method || "sl", lifeMonths: Number(r.life_months) || 0, assetAccount: String(r.asset_account || ""), accumAccount: String(r.accum_account || ""),
+  expenseAccount: String(r.expense_account || ""), disposed: r.disposed || "", disposalPrice: r.disposal_price == null ? null : num(r.disposal_price),
+  taxMethod: r.tax_method || "", taxDepreciation: r.tax_depreciation || {}, sourceDoc: r.source_doc || "" });
+export const fixedAssetToRow = a => ({ id: a.id, name: a.name ?? "", category: a.category ?? "", serial: a.serial ?? "", notes: a.notes ?? "",
+  acquired: dateOrNull(a.acquired), in_service: dateOrNull(a.inService), cost: num(a.cost), salvage: num(a.salvage),
+  business_use_pct: a.businessUsePct === "" || a.businessUsePct == null ? 100 : num(a.businessUsePct), method: a.method || "sl",
+  life_months: Math.max(0, Math.round(Number(a.lifeMonths) || 0)), asset_account: String(a.assetAccount ?? ""), accum_account: String(a.accumAccount ?? ""),
+  expense_account: String(a.expenseAccount ?? ""), disposed: dateOrNull(a.disposed), disposal_price: a.disposalPrice === "" || a.disposalPrice == null ? null : num(a.disposalPrice),
+  tax_method: a.taxMethod ?? "", tax_depreciation: a.taxDepreciation || {}, source_doc: a.sourceDoc ?? "" });

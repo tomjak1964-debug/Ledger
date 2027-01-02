@@ -14,9 +14,10 @@ import {
 } from "../calc/reports.js";
 import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui.jsx";
 import { supabase } from "../lib/supabaseClient.js";
+import { depreciationSchedule } from "../calc/depreciation.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
 import { ten99Export, TEN99_COLUMNS, toCSV } from "../lib/ten99Csv.js";
-import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, ownersEquity, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
+import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, ownersEquity, balanceSheet, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
 import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel, accountSettings } from "../calc/accounts.js";
 import { reconcileState } from "../calc/bankRecon.js";
 import FilterBar, { rangeLabel } from "../components/FilterBar.jsx";
@@ -51,6 +52,7 @@ const REPORTS = {
   gl: { label: "General Ledger", blurb: "Every posting by account, with a running balance.", party: null, Render: GeneralLedgerReport },
   tb: { label: "Trial Balance", blurb: "Debits and credits by account as of the end of the range — the two columns agree. Dated after a year-end, the year's income shows in Retained Earnings.", party: null, asOf: true, Render: TrialBalanceReport },
   eq: { label: "Statement of Owner's Equity", blurb: "Capital at the start of the range, the net income, what the owners put in and took out, and capital at the end — tied to the balance sheet.", party: null, Render: OwnersEquityReport },
+  dep: { label: "Depreciation Schedule", blurb: "Each fixed asset: cost, accumulated depreciation at the start, this period's book depreciation, book value at the end, disposals, and the tax depreciation your CPA recorded — tied to the ledger.", party: null, Render: DepreciationReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
   bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
@@ -72,7 +74,7 @@ const CATEGORIES = [
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: [] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "dep", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements"] },
@@ -735,6 +737,60 @@ function OwnersEquityReport({ db, from, to, rangeLabel: label }) {
       Contributions are entries to equity accounts that stay open (paid-in capital, stock); distributions are the owners' draws, which close to
       Retained Earnings at year-end; other entries are anything booked straight to Retained Earnings or Beginning Balance Equity (opening
       balances, corrections). Capital includes the year's income not yet closed. {basisLabel(db.settings)}.
+    </div>
+  </ReportCard>;
+}
+
+/* ---------- Depreciation Schedule (calc/depreciation.js) ----------
+   Per asset for the range: cost, accumulated book depreciation at the start,
+   the period's depreciation, accumulated and net book value at the end,
+   disposals, and the tax depreciation the CPA recorded for the year. Under it,
+   the tie to the ledger: the register's cost against the fixed asset accounts,
+   and depreciation worked out against what's been posted. */
+function DepreciationReport({ db, from, to, rangeLabel: label }) {
+  const end = to || todayISO();
+  const r = depreciationSchedule(db, from, end);
+  const { sorted, sort, onSort } = useTableSort(r.rows, {
+    name: x => x.asset.name, inService: x => x.asset.inService || "", cost: x => x.cost, start: x => x.start, period: x => x.period,
+    end: x => x.end, nbv: x => x.nbv, tax: x => x.tax,
+  }, { key: "inService", dir: "asc" });
+  const bs = balanceSheet(db, end);
+  const glOf = type => round2(bs.sections.flatMap(s => s.rows).filter(x => x.account.type === type).reduce((t, x) => t + x.amount, 0));
+  const glCost = glOf("Fixed Assets"), glAccum = round2(-glOf("Accumulated Depreciation"));
+  const heldCost = round2(r.rows.filter(x => !x.asset.disposed || x.asset.disposed > end).reduce((t, x) => t + x.cost, 0));
+  const exportCSV = () => downloadCSV("depreciation-schedule", ["Asset", "Category", "In service", "Method", "Life (yrs)", "Cost", "Accumulated at start", "Depreciation this period", "Accumulated at end", "Net book value", "Disposed", "Tax method", `Tax depreciation ${r.year}`],
+    sorted.map(x => [x.asset.name, x.asset.category, x.asset.inService, x.asset.method === "none" ? "Not depreciated" : "Straight line", x.asset.method === "none" ? "" : String(round2(x.asset.lifeMonths / 12)),
+      x.cost.toFixed(2), x.start.toFixed(2), x.period.toFixed(2), x.end.toFixed(2), x.nbv.toFixed(2), x.asset.disposed || "", x.asset.taxMethod, x.tax.toFixed(2)]), label);
+  return <ReportCard title={"Depreciation Schedule" + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={label}
+    right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
+    {r.rows.length === 0
+      ? <Empty icon={ICONS.catalog} title="No fixed assets in this range" msg="Add assets under System → Fixed Assets — what they cost and when they went into service." />
+      : <table><thead><tr>
+        <SortTh label="Asset" col="name" sort={sort} onSort={onSort} />
+        <SortTh label="In service" col="inService" sort={sort} onSort={onSort} />
+        <SortTh label="Cost" col="cost" sort={sort} onSort={onSort} num />
+        <SortTh label="Accum. at start" col="start" sort={sort} onSort={onSort} num />
+        <SortTh label="This period" col="period" sort={sort} onSort={onSort} num />
+        <SortTh label="Accum. at end" col="end" sort={sort} onSort={onSort} num />
+        <SortTh label="Book value" col="nbv" sort={sort} onSort={onSort} num />
+        <SortTh label={`Tax ${r.year}`} col="tax" sort={sort} onSort={onSort} num /></tr></thead>
+        <tbody>{sorted.map(x => <tr key={x.asset.id}>
+          <td><div style={{ fontWeight: 600 }}>{x.asset.name}</div><div className="subtle" style={{ fontSize: 12 }}>{[x.asset.category,
+            x.asset.method === "none" ? "not depreciated" : `SL ${round2(x.asset.lifeMonths / 12)} yr`, x.asset.businessUsePct < 100 ? `${x.asset.businessUsePct}% business` : "",
+            x.disposedInPeriod ? `disposed ${fmtDate(x.asset.disposed)}` : "", x.asset.taxMethod].filter(Boolean).join(" · ")}</div></td>
+          <td className="subtle nowrap">{x.asset.inService ? fmtDate(x.asset.inService) : "—"}</td>
+          <td className="num">{money(x.cost)}</td><td className="num">{money(x.start)}</td><td className="num" style={{ fontWeight: 600 }}>{money(x.period)}</td>
+          <td className="num">{money(x.end)}</td><td className="num">{money(x.nbv)}</td><td className="num subtle">{x.tax ? money(x.tax) : "—"}</td>
+        </tr>)}
+          <tr style={{ fontWeight: 700 }}><td style={{ borderTop: "2px solid var(--ink)" }}>Total</td><td style={{ borderTop: "2px solid var(--ink)" }}></td>
+            {["cost", "start", "period", "end", "nbv", "tax"].map(k => <td key={k} className="num" style={{ borderTop: "2px solid var(--ink)" }}>{money(r.totals[k])}</td>)}</tr>
+        </tbody></table>}
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      <b>Tie to the ledger at {fmtDate(end)}:</b> assets held cost {money(heldCost)}; the fixed asset accounts hold {money(glCost)}
+      {Math.abs(heldCost - glCost) > 0.005 ? <span style={{ color: "var(--warn)" }}> — a difference of {money(round2(glCost - heldCost))}: a purchase not in the register, or one expensed instead of capitalised</span> : " ✓"}.
+      {" "}Accumulated depreciation worked out {money(r.totals.end)}; posted {money(glAccum)}
+      {Math.abs(r.totals.end - glAccum) > 0.005 ? <span style={{ color: "var(--warn)" }}> — post depreciation under Fixed Assets to bring the books up to date</span> : " ✓"}.
+      {" "}Book depreciation is straight line, monthly from the month placed in service; the tax column is what your CPA recorded on each asset.
     </div>
   </ReportCard>;
 }

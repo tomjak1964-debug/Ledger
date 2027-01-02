@@ -56,6 +56,7 @@ export const NAV_AREA = {
   settings: "settings",
   accounts: "settings",
   journal: "settings",
+  fixedAssets: "settings",
   recon: "settings",
   cards: "settings",
   loans: "settings",

@@ -49,7 +49,7 @@ What the tax return needs and an audit looks at. Work in this order.
       Migration on the NUC (backup first). Replaces today's deletions-only `audit_log`.
 - [x] **Comparative statements** (Rev 2.24) — Income Statement with prior-year and by-month columns; Balance Sheet beginning vs
       end of year (Schedule L); cash-basis titles ("… — Cash Basis").
-- [ ] **Statement of owner's equity** — opening equity, net income, contributions, distributions, closing; ties to
+- [x] **Statement of owner's equity** (Rev 2.25) — opening equity, net income, contributions, distributions, closing; ties to
       the balance sheet (M-2 / capital accounts).
 - [ ] **Fixed assets & depreciation** — asset register (date, cost, category, method, life, business-use %,
       disposal), depreciation schedule, the year's book depreciation posted as one journal entry; tax depreciation

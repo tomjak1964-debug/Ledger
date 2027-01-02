@@ -1164,3 +1164,16 @@ closing — each entry on the loan account split by its other side. Two checks: 
 balance, and the ledger's balance on the latest statement's closing date equals the lender's new balance (badge:
 *Ties to the … statement*). *Show detail* lists every entry. The statement-by-statement view stays as Line of Credit
 Statements.
+
+**Year-end package for the CPA** (Rev 2.28, `lib/yearEndPackage.jsx`, `components/YearEndPackageModal.jsx`;
+Month-End Close → Year-End → **Year-End Package**): every report the return is prepared from, for the fiscal year,
+ticked by default — Income Statement vs prior year and by month, Balance Sheet beginning vs end of year, Statement of
+Owner's Equity, Trial Balance, General Ledger, Journal, Loan Schedule, Depreciation Schedule, Payroll Summary, 1099
+Vendor Report, Aged Receivables / Payables at year end, Reconciliation Summary — saved as **one PDF**
+(`reportPackagePdf` in `lib/reportPdf.js`: a cover page with the contents and the page each starts on, then each
+report from a new page with its own header; landscape throughout if any report is wide) or **one Excel workbook**
+(`downloadWorkbook` in `lib/excel.js`: a sheet per report, money as numbers). Each report is the one Reports shows,
+drawn off-screen in the layout the CPA needs (`initialLayout` / `initialDetail` props), so the package always agrees
+with the screen. Two reports were added for it: **Journal** (General Ledger group — every entry with its lines) and
+**Payroll Summary** (Payroll group — month by month gross wages, employer taxes, service fees from the ledger, and
+the ADP imports).

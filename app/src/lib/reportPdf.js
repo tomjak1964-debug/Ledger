@@ -34,36 +34,35 @@ function textOf(el) {
   return c.textContent.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
 }
 
-export async function reportPdf(root, { title, subtitle = "", filter = "", settings = {}, filename }) {
-  const visible = el => !el.closest(".no-print");
-  const tables = [...root.querySelectorAll("table")].filter(visible);
-  const wide = tables.some(t => Math.max(...[...t.rows].slice(0, 3).map(r => [...r.cells].reduce((n, c) => n + (c.colSpan || 1), 0)), 0) > 8);
-  const doc = new jsPDF({ unit: "pt", format: "letter", orientation: wide ? "landscape" : "portrait" });
-  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
-  const M = 40, TOP = 118, BOTTOM = 52;
-  const mark = await logo();
-  const company = settings.company || "";
-  const coLines = [...(settings.companyAddress || "").split("\n"), settings.companyPhone].map(s => (s || "").trim()).filter(Boolean);
+const isWide = tables => tables.some(t => Math.max(...[...t.rows].slice(0, 3).map(r => [...r.cells].reduce((n, c) => n + (c.colSpan || 1), 0)), 0) > 8);
+const visibleIn = el => !el.closest(".no-print");
+const M = 40, TOP = 118, BOTTOM = 52;
 
-  const drawn = new Set();
+// One report's content drawn into `doc` from the current page on: stat tiles as a summary strip, then each table
+// under its card heading. ctx carries the title / subtitle / filter the page header shows, the logo and the
+// company lines, and the set of pages whose header is already drawn.
+function drawReport(doc, root, ctx) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const tables = [...root.querySelectorAll("table")].filter(visibleIn);
+  const wide = ctx.wide;
   const header = () => {
     const pg = doc.getCurrentPageInfo().pageNumber;
-    if (drawn.has(pg)) return;
-    drawn.add(pg);
+    if (ctx.drawn.has(pg)) return;
+    ctx.drawn.add(pg);
     let x = M;
-    if (mark) { const h = 40, w = h * mark.ratio; doc.addImage(mark.url, "PNG", M, 30, w, h); x = M + w + 12; }
-    doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(11).text(company, x, 42);
-    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...MUTED).text(coLines.join("  ·  "), x, 55, { maxWidth: W / 2 - 20 });
-    doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(16).text(title || "Report", W - M, 44, { align: "right" });
+    if (ctx.mark) { const h = 40, w = h * ctx.mark.ratio; doc.addImage(ctx.mark.url, "PNG", M, 30, w, h); x = M + w + 12; }
+    doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(11).text(ctx.company, x, 42);
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...MUTED).text(ctx.coLines.join("  ·  "), x, 55, { maxWidth: W / 2 - 20 });
+    doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(16).text(ctx.title || "Report", W - M, 44, { align: "right" });
     doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...MUTED);
-    [subtitle, filter].filter(Boolean).forEach((t, i) => doc.text(t, W - M, 58 + i * 12, { align: "right" }));
+    [ctx.subtitle, ctx.filter].filter(Boolean).forEach((t, i) => doc.text(t, W - M, 58 + i * 12, { align: "right" }));
     doc.setDrawColor(...NAVY).setLineWidth(1.2).line(M, TOP - 22, W - M, TOP - 22);
   };
   header();
   let y = TOP;
 
   // Stat tiles: a summary strip.
-  const stats = [...root.querySelectorAll(".stat")].filter(visible)
+  const stats = [...root.querySelectorAll(".stat")].filter(visibleIn)
     .map(s => [textOf(s.querySelector(".lbl") || s), textOf(s.querySelector(".val") || s), s.querySelector(".meta") ? textOf(s.querySelector(".meta")) : ""]);
   if (stats.length) {
     autoTable(doc, {
@@ -78,14 +77,14 @@ export async function reportPdf(root, { title, subtitle = "", filter = "", setti
   }
 
   if (!tables.length) {
-    const empty = [...root.querySelectorAll(".empty .big, .empty")].filter(visible)[0];
+    const empty = [...root.querySelectorAll(".empty .big, .empty")].filter(visibleIn)[0];
     doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...MUTED).text(empty ? textOf(empty) : "Nothing to report for this selection.", M, y + 10);
   }
 
   for (const table of tables) {
     const head = table.closest(".card")?.querySelector(".card-head h3");
     const heading = head ? textOf(head) : "";
-    if (heading && heading.toLowerCase() !== String(title || "").toLowerCase()) {
+    if (heading && heading.toLowerCase() !== String(ctx.title || "").toLowerCase()) {
       if (y > H - BOTTOM - 60) { doc.addPage(); header(); y = TOP; }
       doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(...NAVY).text(heading, M, y + 4);
       y += 12;
@@ -127,10 +126,12 @@ export async function reportPdf(root, { title, subtitle = "", filter = "", setti
     });
     y = doc.lastAutoTable.finalY + 18;
   }
+}
 
-  // Footers, now the page count is known.
+function footers(doc, company, from = 1) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const n = doc.getNumberOfPages();
-  for (let i = 1; i <= n; i++) {
+  for (let i = from; i <= n; i++) {
     doc.setPage(i);
     doc.setDrawColor(200).setLineWidth(0.5).line(M, H - 36, W - M, H - 36);
     doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...MUTED);
@@ -138,6 +139,66 @@ export async function reportPdf(root, { title, subtitle = "", filter = "", setti
     doc.text("Printed " + fmtDate(todayISO()), W / 2, H - 24, { align: "center" });
     doc.text(`Page ${i} of ${n}`, W - M, H - 24, { align: "right" });
   }
+}
+
+async function context(settings) {
+  return { mark: await logo(), company: settings.company || "", drawn: new Set(),
+    coLines: [...(settings.companyAddress || "").split("\n"), settings.companyPhone].map(s => (s || "").trim()).filter(Boolean) };
+}
+
+export async function reportPdf(root, { title, subtitle = "", filter = "", settings = {}, filename }) {
+  const wide = isWide([...root.querySelectorAll("table")].filter(visibleIn));
+  const doc = new jsPDF({ unit: "pt", format: "letter", orientation: wide ? "landscape" : "portrait" });
+  const ctx = { ...(await context(settings)), title, subtitle, filter, wide };
+  drawReport(doc, root, ctx);
+  footers(doc, ctx.company);
   doc.setProperties({ title: title || "Report" });
   return { blob: doc.output("blob"), filename: filename || (title || "Report") + ".pdf" };
+}
+
+// Several reports as one document — the year-end package: a cover page listing what's inside with the page each
+// starts on, then each report from a new page with its own title in the header. sections: [{ root, title,
+// subtitle, filter }]. Landscape throughout if any report is wide.
+export async function reportPackagePdf(sections, { title, subtitle = "", settings = {}, filename, note = "" }) {
+  const wide = sections.some(s => isWide([...s.root.querySelectorAll("table")].filter(visibleIn)));
+  const doc = new jsPDF({ unit: "pt", format: "letter", orientation: wide ? "landscape" : "portrait" });
+  const base = await context(settings);
+  const starts = [];
+  sections.forEach((s, i) => {
+    if (i > 0) doc.addPage();
+    starts.push(doc.getCurrentPageInfo().pageNumber);
+    drawReport(doc, s.root, { ...base, title: s.title, subtitle: s.subtitle || "", filter: s.filter || "", wide });
+  });
+  // The cover goes in front, so every report moves down a page.
+  doc.insertPage(1);
+  doc.setPage(1);
+  const W = doc.internal.pageSize.getWidth();
+  let y = 90;
+  if (base.mark) { const h = 56, w = h * base.mark.ratio; doc.addImage(base.mark.url, "PNG", M, 60, w, h); y = 140; }
+  doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(22).text(title || "Report package", M, y + 20);
+  doc.setFont("helvetica", "normal").setFontSize(12).setTextColor(...MUTED).text([base.company, subtitle].filter(Boolean).join("  ·  "), M, y + 40);
+  if (base.coLines.length) doc.setFontSize(9).text(base.coLines.join("  ·  "), M, y + 56, { maxWidth: W - 2 * M });
+  doc.setDrawColor(...NAVY).setLineWidth(1.2).line(M, y + 70, W - M, y + 70);
+  doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(...NAVY).text("Contents", M, y + 94);
+  doc.setFont("helvetica", "normal").setFontSize(10);
+  sections.forEach((s, i) => {
+    const yy = y + 114 + i * 17;
+    doc.setTextColor(30, 41, 59).text(`${i + 1}.  ${s.title}${s.subtitle ? " — " + s.subtitle : ""}`, M + 6, yy);
+    doc.setTextColor(...MUTED).text("page " + (starts[i] + 1), W - M, yy, { align: "right" });
+  });
+  if (note) doc.setFontSize(8.5).setTextColor(...MUTED).text(note, M, y + 134 + sections.length * 17, { maxWidth: W - 2 * M });
+  footers(doc, base.company);
+  doc.setProperties({ title: title || "Report package" });
+  return { blob: doc.output("blob"), filename: filename || (title || "Report package") + ".pdf" };
+}
+
+// A report's tables as rows of the text on screen, for the package's Excel workbook: the heading row first,
+// on-screen controls left out, a section's heading kept as a row of its own.
+export function tableRows(root) {
+  const out = [];
+  [...root.querySelectorAll("table")].filter(visibleIn).forEach((t, n) => {
+    if (n > 0) out.push([]);
+    [...t.rows].forEach(r => out.push([...r.cells].flatMap(c => [textOf(c).replace(/\n/g, " · "), ...Array(Math.max(0, (c.colSpan || 1) - 1)).fill("")])));
+  });
+  return out;
 }

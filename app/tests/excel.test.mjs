@@ -12,3 +12,11 @@ test("Excel export: money and counts as numbers, ISO dates as dates, document nu
   assert.deepEqual(cellValue(""), { value: null });
   assert.equal(listTitle("aged-receivables-detail"), "Aged Receivables Detail");
 });
+
+test("workbook cells: money as shown on screen becomes a number", async () => {
+  const { shownValue } = await import("../src/lib/excel.js");
+  assert.equal(shownValue("$1,234.56"), "1234.56");
+  assert.equal(shownValue("-$5.00"), "-5.00");
+  assert.equal(shownValue("INV-0042"), "INV-0042");
+  assert.equal(shownValue("Dec 31, 2026"), "Dec 31, 2026");
+});

@@ -54,7 +54,7 @@ What the tax return needs and an audit looks at. Work in this order.
 - [x] **Fixed assets & depreciation** (Rev 2.26, migration 048) — asset register (date, cost, category, method, life, business-use %,
       disposal), depreciation schedule, the year's book depreciation posted as one journal entry; tax depreciation
       recorded as the CPA decides.
-- [ ] **Loan schedule / year summary** — line of credit (and any loan): opening, advances, payments, interest and
+- [x] **Loan schedule / year summary** (Rev 2.27) — line of credit (and any loan): opening, advances, payments, interest and
       fees, closing, tied to the December statement.
 - [ ] **Year-end package for the CPA** — one button: Income Statement, comparative Balance Sheet, Trial Balance,
       equity statement, GL detail, journal report, 1099 summary, loan summary, payroll summary, December

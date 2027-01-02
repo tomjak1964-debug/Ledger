@@ -3,6 +3,7 @@ import { money, fmtDate, todayISO } from "../lib/helpers.js";
 import { accountSettings } from "../calc/accounts.js";
 import { closeMonths, yearEnd } from "../calc/close.js";
 import { Ico, ICONS, Empty } from "../components/ui.jsx";
+import YearEndPackageModal from "../components/YearEndPackageModal.jsx";
 
 // System → Month-End Close. One row per month: the bank reconciled, each card
 // and line of credit statement posted, what payroll was booked, and whether the
@@ -14,6 +15,7 @@ export default function MonthEndCloseView({ db, actions, toast, readOnly, go }) 
   const acct = accountSettings(db.settings);
   const months = useMemo(() => closeMonths(db, today), [db, today]);
   const [busy, setBusy] = useState(false);
+  const [pkg, setPkg] = useState(false);
   // Year-end: the year that just ended from January on, else this one.
   const [year, setYear] = useState(() => String(Number(today.slice(0, 4)) - (today.slice(5, 7) <= "03" ? 1 : 0)));
   const ye = useMemo(() => yearEnd(db, year, { today }), [db, year, today]);
@@ -108,7 +110,8 @@ export default function MonthEndCloseView({ db, actions, toast, readOnly, go }) 
                 <td>{v.name}</td><td className="num mono">{money(v.total)}</td>
                 <td style={{ textAlign: "right" }}>{!readOnly && <button className="btn sm" disabled={busy} onClick={() => reviewed(v)}>No 1099 needed</button>}</td>
               </tr>)}</tbody></table></div>}</li>
-          <li><b>Reports for the accountant</b> ({ye.year}):{" "}
+          <li><b>Reports for the accountant</b> ({ye.year}): <button className="btn sm primary" style={{ margin: "0 6px" }} onClick={() => setPkg(true)}>
+              <Ico d={ICONS.download} size={14} />Year-End Package</button> — every report at once, as one PDF or Excel workbook. Or open one:{" "}
             {[["is", "Income Statement", `${ye.year}-01-01`, `${ye.year}-12-31`], ["bs", "Balance Sheet", `${ye.year}-01-01`, `${ye.year}-12-31`],
               ["tb", "Trial Balance", `${ye.year}-01-01`, `${ye.year}-12-31`], ["gl", "General Ledger", `${ye.year}-01-01`, `${ye.year}-12-31`],
               ["ar", "Aged Receivables", `${ye.year}-01-01`, `${ye.year}-12-31`], ["ap", "Aged Payables", `${ye.year}-01-01`, `${ye.year}-12-31`]]
@@ -121,6 +124,7 @@ export default function MonthEndCloseView({ db, actions, toast, readOnly, go }) 
         </ol>
       </div>
     </div>
+    {pkg && <YearEndPackageModal db={db} year={ye.year} toast={toast} onClose={() => setPkg(false)} />}
 
     <div className="card">
       <div className="card-head"><h3>Months</h3></div>

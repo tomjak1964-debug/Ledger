@@ -16,10 +16,13 @@ import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui
 import { supabase } from "../lib/supabaseClient.js";
 import { depreciationSchedule } from "../calc/depreciation.js";
 import { loanSchedule } from "../calc/loanSchedule.js";
+import { payrollAccounts } from "../calc/close.js";
+import { PAYROLL_REF } from "../lib/payroll.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
 import { ten99Export, TEN99_COLUMNS, toCSV } from "../lib/ten99Csv.js";
 import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, ownersEquity, balanceSheet, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
-import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel, accountSettings } from "../calc/accounts.js";
+import { ten99Label, accountLabel, chartLoaded, isCashBasis, basisLabel, accountSettings, TYPE_GROUP, accountsOfType } from "../calc/accounts.js";
+const TYPE_GROUP_OF = (db, num) => TYPE_GROUP[accountsOfType(db, null).find(a => String(a.number) === String(num))?.type] || "";
 import { reconcileState } from "../calc/bankRecon.js";
 import FilterBar, { rangeLabel } from "../components/FilterBar.jsx";
 import { downloadCSV, ReportCard } from "../components/reportKit.jsx";
@@ -34,13 +37,14 @@ import { BankRegisterReport, OutstandingReport, CardStatementsReport, CardActivi
    Every report declares which party filter applies to it; `party: null` means
    the report is company-wide and a customer/vendor filter would misrepresent it
    (a P&L can't attribute overhead to one customer). */
-const REPORTS = {
+export const REPORTS = {
   // Profit & Loss is the Income Statement under its other name — one report,
   // one profit figure from the general ledger. (Until Rev 2.22 it was a
   // separate cash tally that skipped journal entries, so it disagreed with the
   // books by whatever was posted by hand or from a line-of-credit statement.)
   pl: { label: "Profit & Loss", blurb: "The Income Statement under its other name: revenues, expenses and net income by account, from the general ledger.", party: null, Render: IncomeStatementReport },
   ie: { label: "Cash Flow by Month", blurb: "Month-by-month cash in and out — customer receipts, expenses and bill payments. A cash report, not profit: for profit use Profit & Loss.", party: null, Render: IncomeExpense },
+  payrollSum: { label: "Payroll Summary", blurb: "Month by month: gross wages, employer payroll taxes and payroll service fees from the ledger, and the payrolls imported from ADP.", party: null, Render: PayrollSummaryReport },
   ar: { label: "Aged Receivables", blurb: "What each customer owes, bucketed by how late it is.", party: "customer", asOf: true, Render: AgedReceivablesReport },
   customers: { label: "Sales by Customer", blurb: "Invoiced, collected, and still open — per customer.", party: "customer", Render: SalesByCustomer },
   receipts: { label: "Receipts Register", blurb: "Every payment received, by check or reference, with the invoices it covered.", party: "customer", Render: ReceiptsReport },
@@ -51,6 +55,7 @@ const REPORTS = {
   payments: { label: "Payments Register", blurb: "Every payment made, by check or reference, with the bills it covered.", party: "vendor", Render: PaymentsReport },
   expenses: { label: "Expenses by Category", blurb: "Where the money went, grouped by category.", party: null, Render: ExpenseReport },
   gl: { label: "General Ledger", blurb: "Every posting by account, with a running balance.", party: null, Render: GeneralLedgerReport },
+  journal: { label: "Journal", blurb: "Every journal entry in the range — by hand, payroll, depreciation, statements — with its lines, debits and credits.", party: null, Render: JournalReport },
   tb: { label: "Trial Balance", blurb: "Debits and credits by account as of the end of the range — the two columns agree. Dated after a year-end, the year's income shows in Retained Earnings.", party: null, asOf: true, Render: TrialBalanceReport },
   eq: { label: "Statement of Owner's Equity", blurb: "Capital at the start of the range, the net income, what the owners put in and took out, and capital at the end — tied to the balance sheet.", party: null, Render: OwnersEquityReport },
   dep: { label: "Depreciation Schedule", blurb: "Each fixed asset: cost, accumulated depreciation at the start, this period's book depreciation, book value at the end, disposals, and the tax depreciation your CPA recorded — tied to the ledger.", party: null, Render: DepreciationReport },
@@ -74,8 +79,8 @@ const REPORTS = {
 const CATEGORIES = [
   { key: "ar", label: "Accounts Receivable", icon: ICONS.ar, blurb: "Customers, what they owe, what they've paid, and sales tax.", reports: ["ar", "customers", "salesOrders", "receipts", "statement", "tax"] },
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
-  { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: [] },
-  { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "tb"] },
+  { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: ["payrollSum"] },
+  { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "journal", "tb"] },
   { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "dep", "loanSched", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
@@ -641,8 +646,8 @@ function fiscalYearStartBefore(db, asOf) {
   while (endOf(y) >= asOf) y--;
   return endOf(y);
 }
-export function BalanceSheetReport({ db, asOf }) {
-  const [layout, setLayout] = useState("single");
+export function BalanceSheetReport({ db, asOf, initialLayout = "single" }) {
+  const [layout, setLayout] = useState(initialLayout);
   const dates = layout === "compare" ? [fiscalYearStartBefore(db, asOf), asOf] : [asOf];
   const r = balanceSheetColumns(db, dates);
   const n = dates.length, change = n === 2;
@@ -846,6 +851,80 @@ function LoanScheduleReport({ db, from, to, rangeLabel: label }) {
   </ReportCard>;
 }
 
+/* ---------- Journal ----------
+   Every journal entry in the range with its lines — hand entries, payroll,
+   depreciation, and those posted from bank, card and loan statements. Sorts by
+   entry, date, reference, memo or amount; each entry's lines stay under it. */
+function JournalReport({ db, from, to, rangeLabel: label }) {
+  const entries = (db.journalEntries || []).filter(j => (!from || j.date >= from) && (!to || j.date <= to));
+  const amt = j => round2((j.lines || []).reduce((s, l) => s + (Number(l.debit) || 0), 0));
+  const { sorted, sort, onSort } = useTableSort(entries, {
+    number: j => j.number || "", date: j => j.date || "", ref: j => j.ref || "", memo: j => j.memo || "", amount: amt,
+  }, { key: "date", dir: "asc" });
+  const exportCSV = () => downloadCSV("journal", ["Entry", "Date", "Reference", "Memo", "Account", "Line", "Debit", "Credit"],
+    sorted.flatMap(j => (j.lines || []).map(l => [j.number, j.date, j.ref, j.memo, accountLabel(db, l.account), l.desc || "", (Number(l.debit) || 0) ? Number(l.debit).toFixed(2) : "", (Number(l.credit) || 0) ? Number(l.credit).toFixed(2) : ""])), label);
+  return <ReportCard title="Journal" rangeLabel={label} right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
+    {sorted.length === 0 ? <Empty icon={ICONS.reports} title="No journal entries in this range" msg="Entries booked by hand, payroll, depreciation and statement postings appear here." />
+      : <table><thead><tr>
+        <SortTh label="Entry" col="number" sort={sort} onSort={onSort} />
+        <SortTh label="Date" col="date" sort={sort} onSort={onSort} />
+        <SortTh label="Reference" col="ref" sort={sort} onSort={onSort} />
+        <SortTh label="Memo / account" col="memo" sort={sort} onSort={onSort} />
+        <th className="num">Debit</th><SortTh label="Credit" col="amount" sort={sort} onSort={onSort} num /></tr></thead>
+        <tbody>{sorted.map(j => <Fragment key={j.id}>
+          <tr style={{ background: "var(--canvas)" }}><td className="mono" style={{ fontWeight: 600 }}>{j.number || "—"}</td><td className="nowrap">{fmtDate(j.date)}</td>
+            <td className="mono subtle">{j.ref || "—"}</td><td style={{ fontWeight: 600 }}>{j.memo || "—"}</td><td className="num" style={{ fontWeight: 600 }}>{money(amt(j))}</td><td className="num" style={{ fontWeight: 600 }}>{money(amt(j))}</td></tr>
+          {(j.lines || []).map((l, i) => <tr key={i}><td></td><td></td><td></td>
+            <td style={{ paddingLeft: 28 }} className="subtle">{accountLabel(db, l.account)}{l.desc ? " — " + l.desc : ""}</td>
+            <td className="num">{Number(l.debit) ? money(Number(l.debit)) : ""}</td><td className="num">{Number(l.credit) ? money(Number(l.credit)) : ""}</td></tr>)}
+        </Fragment>)}</tbody></table>}
+  </ReportCard>;
+}
+
+/* ---------- Payroll Summary ----------
+   From the ledger, month by month: gross wages (wage / salary accounts),
+   employer payroll taxes, payroll service fees — whichever way they were
+   booked — and how many payrolls came in from ADP's Payroll Summary. */
+function PayrollSummaryReport({ db, from, to, rangeLabel: label }) {
+  const pay = payrollAccounts(db);
+  const chartOf = new Map((db.accounts || []).map(a => [String(a.number), a]));
+  const kindOf = num => { const n = (chartOf.get(num)?.name || "").toLowerCase(); return /fee|service/.test(n) ? "fees" : /tax/.test(n) ? "taxes" : /wage|salar/.test(n) ? "wages" : "other"; };
+  const months = monthColumns(from || (to || todayISO()).slice(0, 4) + "-01-01", to || todayISO());
+  const rows = months.map(m => {
+    const r = { month: m.key, label: m.label, wages: 0, taxes: 0, fees: 0, other: 0, runs: 0 };
+    (db.expenses || []).forEach(e => { if (e.date >= m.from && e.date <= m.to && pay.has(String(e.account)) && ["expense", "cos"].includes(TYPE_GROUP_OF(db, e.account))) r[kindOf(String(e.account))] += Number(e.amount) || 0; });
+    (db.journalEntries || []).forEach(j => {
+      if (!(j.date >= m.from && j.date <= m.to)) return;
+      if (j.ref === PAYROLL_REF) r.runs++;
+      (j.lines || []).forEach(l => { const a = String(l.account); if (pay.has(a) && ["expense", "cos"].includes(TYPE_GROUP_OF(db, a))) r[kindOf(a)] += (Number(l.debit) || 0) - (Number(l.credit) || 0); });
+    });
+    ["wages", "taxes", "fees", "other"].forEach(k => { r[k] = round2(r[k]); });
+    r.total = round2(r.wages + r.taxes + r.fees + r.other);
+    return r;
+  });
+  const { sorted, sort, onSort } = useTableSort(rows, { month: r => r.month, wages: r => r.wages, taxes: r => r.taxes, fees: r => r.fees, total: r => r.total, runs: r => r.runs }, { key: "month", dir: "asc" });
+  const tot = k => round2(rows.reduce((s, r) => s + r[k], 0));
+  const exportCSV = () => downloadCSV("payroll-summary", ["Month", "Gross wages", "Employer payroll taxes", "Payroll service fees", "Total cost", "ADP payrolls imported"],
+    sorted.map(r => [r.label, r.wages.toFixed(2), r.taxes.toFixed(2), r.fees.toFixed(2), r.total.toFixed(2), String(r.runs)]), label);
+  return <ReportCard title="Payroll Summary" rangeLabel={label} right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
+    <table><thead><tr>
+      <SortTh label="Month" col="month" sort={sort} onSort={onSort} />
+      <SortTh label="Gross wages" col="wages" sort={sort} onSort={onSort} num />
+      <SortTh label="Employer taxes" col="taxes" sort={sort} onSort={onSort} num />
+      <SortTh label="Service fees" col="fees" sort={sort} onSort={onSort} num />
+      <SortTh label="Total cost" col="total" sort={sort} onSort={onSort} num />
+      <SortTh label="ADP imports" col="runs" sort={sort} onSort={onSort} num /></tr></thead>
+      <tbody>{sorted.map(r => <tr key={r.month}><td style={{ fontWeight: 600 }}>{r.label}</td><td className="num">{money(r.wages)}</td><td className="num">{money(r.taxes)}</td>
+        <td className="num">{money(r.fees)}</td><td className="num" style={{ fontWeight: 600 }}>{money(r.total)}</td><td className="num subtle">{r.runs || "—"}</td></tr>)}
+        <tr style={{ fontWeight: 700 }}><td style={{ borderTop: "2px solid var(--ink)" }}>Total</td>{["wages", "taxes", "fees", "total"].map(k => <td key={k} className="num" style={{ borderTop: "2px solid var(--ink)" }}>{money(tot(k))}</td>)}
+          <td className="num" style={{ borderTop: "2px solid var(--ink)" }}>{tot("runs") || "—"}</td></tr></tbody></table>
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      From the ledger's wage, payroll tax and payroll service accounts, however they were booked. Gross wages should equal ADP's Total Paid, and employer taxes its Employer Liability —
+      the figures that tie to the W-2s and 941s. Payrolls come in under Journal Entries → Import Payroll (ADP).
+    </div>
+  </ReportCard>;
+}
+
 /* ---------- Income Statement (standard layout) ----------
    Revenues, Cost of Sales, Gross Profit, Expenses, Net Income — every income,
    cost and expense account with anything in it. Three layouts: the range with
@@ -853,8 +932,8 @@ function LoanScheduleReport({ db, from, to, rangeLabel: label }) {
    against the same dates a year earlier, with the change; and month by month
    with a total. Titled with its basis ("— Cash Basis"), as cash-basis
    statements should be. */
-function IncomeStatementReport({ db, from, to, rangeLabel: label, rpt }) {
-  const [layout, setLayout] = useState("ytd");
+function IncomeStatementReport({ db, from, to, rangeLabel: label, rpt, initialLayout = "ytd" }) {
+  const [layout, setLayout] = useState(initialLayout);
   const end = to || todayISO(), start = from || end.slice(0, 4) + "-01-01";
   const ytdFrom = end.slice(0, 4) + "-01-01";
   const cols = layout === "prior"
@@ -963,11 +1042,11 @@ function ReconciliationSummary({ db, from, to }) {
    ($600 through 2025, $2,000 from 2026 — ten99Limit in calc/gl.js). E-file CSV
    downloads the vendors over the limit for a 1099 e-file service
    (lib/ten99Csv.js), one file per form, after listing anything still missing. */
-function Vendor1099Report({ db, to, partyId, partyLine }) {
+function Vendor1099Report({ db, to, partyId, partyLine, initialDetail = true }) {
   const year = (to || todayISO()).slice(0, 4);
   const r0 = vendor1099(db, year);
   const rows = partyId ? r0.rows.filter(x => x.vendor.id === partyId) : r0.rows;
-  const [detail, setDetail] = useState(true);
+  const [detail, setDetail] = useState(initialDetail);
   const limit = r0.limit;
   const efile = ten99Export({ ...r0, rows });
   const efileCount = efile.nec.length + efile.misc.length;

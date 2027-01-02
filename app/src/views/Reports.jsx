@@ -15,6 +15,7 @@ import {
 import { Ico, ICONS, Badge, Empty, SortTh, useTableSort } from "../components/ui.jsx";
 import { supabase } from "../lib/supabaseClient.js";
 import { depreciationSchedule } from "../calc/depreciation.js";
+import { loanSchedule } from "../calc/loanSchedule.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
 import { ten99Export, TEN99_COLUMNS, toCSV } from "../lib/ten99Csv.js";
 import { generalLedger, trialBalance, incomeStatementColumns, balanceSheetColumns, ownersEquity, balanceSheet, monthColumns, yearEarlier, vendor1099, ledgerAccounts } from "../calc/gl.js";
@@ -53,6 +54,7 @@ const REPORTS = {
   tb: { label: "Trial Balance", blurb: "Debits and credits by account as of the end of the range — the two columns agree. Dated after a year-end, the year's income shows in Retained Earnings.", party: null, asOf: true, Render: TrialBalanceReport },
   eq: { label: "Statement of Owner's Equity", blurb: "Capital at the start of the range, the net income, what the owners put in and took out, and capital at the end — tied to the balance sheet.", party: null, Render: OwnersEquityReport },
   dep: { label: "Depreciation Schedule", blurb: "Each fixed asset: cost, accumulated depreciation at the start, this period's book depreciation, book value at the end, disposals, and the tax depreciation your CPA recorded — tied to the ledger.", party: null, Render: DepreciationReport },
+  loanSched: { label: "Loan Schedule", blurb: "Each loan and line of credit for the range: opening balance, draws, payments, interest and fees, closing balance — tied to the lender's statement.", party: null, Render: LoanScheduleReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
   bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
@@ -74,10 +76,10 @@ const CATEGORIES = [
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: [] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "dep", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "eq", "dep", "loanSched", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
-  { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements"] },
+  { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements", "loanSched"] },
   { key: "time", label: "Time/Expense Reports", icon: ICONS.clock, blurb: "Hours logged and business spending.", reports: ["expenses"] },
   { key: "company", label: "Company Reports", icon: ICONS.mail, blurb: "Company-wide lists — every change to the books, and every email sent from Ledger.", reports: ["audit", "emails"] },
 ];
@@ -791,6 +793,55 @@ function DepreciationReport({ db, from, to, rangeLabel: label }) {
       {" "}Accumulated depreciation worked out {money(r.totals.end)}; posted {money(glAccum)}
       {Math.abs(r.totals.end - glAccum) > 0.005 ? <span style={{ color: "var(--warn)" }}> — post depreciation under Fixed Assets to bring the books up to date</span> : " ✓"}.
       {" "}Book depreciation is straight line, monthly from the month placed in service; the tax column is what your CPA recorded on each asset.
+    </div>
+  </ReportCard>;
+}
+
+/* ---------- Loan Schedule (calc/loanSchedule.js) ----------
+   Each loan set up under Line of Credit, for the range, from the ledger:
+   opening, advances, interest, fees, payments, other, closing — with a check
+   that the pieces add up and that the ledger agrees with the lender's latest
+   statement. What the CPA asks for: the balance tied to the lender, interest
+   split from principal. */
+function LoanScheduleReport({ db, from, to, rangeLabel: label }) {
+  const end = to || todayISO();
+  const loans = loanSchedule(db, from, end);
+  const [open, setOpen] = useState(false);
+  const KIND = { advances: "Draw", payments: "Payment", interest: "Interest", fees: "Fee", other: "Other" };
+  const exportCSV = () => downloadCSV("loan-schedule", ["Loan", "Opening balance", "Draws", "Interest", "Fees", "Payments", "Other", "Closing balance", "Statement date", "Statement balance", "Ledger on statement date", "Difference"],
+    loans.map(l => [l.loan.name || accountLabel(db, l.account), l.opening.toFixed(2), l.advances.toFixed(2), l.interest.toFixed(2), l.fees.toFixed(2), l.payments.toFixed(2), l.other.toFixed(2), l.closing.toFixed(2),
+      l.statement?.date || "", l.statement ? l.statement.balance.toFixed(2) : "", l.statement ? l.statement.ledger.toFixed(2) : "", l.statement ? l.statement.difference.toFixed(2) : ""]), label);
+  const line = (name, v, opts = {}) => <tr key={name} style={opts.bold ? { fontWeight: 700 } : undefined}>
+    <td style={{ paddingLeft: opts.indent ? 28 : undefined, ...(opts.top ? { borderTop: "2px solid var(--ink)" } : {}) }} className={opts.indent && !opts.bold ? "subtle" : ""}>{name}</td>
+    <td className="num" style={opts.top ? { borderTop: "2px solid var(--ink)" } : undefined}>{money(v)}</td></tr>;
+  return <ReportCard title={"Loan Schedule" + (db.settings.company ? " — " + db.settings.company : "")} rangeLabel={label}
+    right={<><button className="btn sm no-print" onClick={() => setOpen(!open)}>{open ? "Hide detail" : "Show detail"}</button>
+      <button className="btn sm no-print" disabled={!loans.length} onClick={exportCSV}>Export Excel</button></>}>
+    {loans.length === 0
+      ? <Empty icon={ICONS.money} title="No loans set up" msg="Set up the line of credit (or any loan) under System → Line of Credit and its schedule appears here." />
+      : loans.map(l => <div key={l.account} style={{ marginBottom: 18 }}>
+        <div className="card-head" style={{ padding: "8px 14px" }}><h3>{l.loan.name || accountLabel(db, l.account)}</h3>
+          <span className={"badge " + (l.addsUp && (!l.statement || Math.abs(l.statement.difference) < 0.01) ? "green" : "red")} style={{ marginLeft: "auto" }}><span className="dot"></span>
+            {!l.addsUp ? "Doesn't add up" : !l.statement ? "No statement to tie to" : Math.abs(l.statement.difference) < 0.01 ? `Ties to the ${fmtDate(l.statement.date)} statement` : "Differs from the statement"}</span></div>
+        <table><tbody>
+          {line(`Balance, ${from ? fmtDate(from) : "start"}`, l.opening, { bold: true })}
+          {line("Draws (advances)", l.advances, { indent: true })}
+          {line("Interest charged", l.interest, { indent: true })}
+          {line("Fees charged", l.fees, { indent: true })}
+          {line("Payments", l.payments, { indent: true })}
+          {Math.abs(l.other) > 0.005 && line("Other entries", l.other, { indent: true })}
+          {line(`Balance, ${fmtDate(end)}`, l.closing, { bold: true, top: true })}
+          {l.statement && <tr><td className="subtle" style={{ paddingTop: 10 }}>Lender's statement {fmtDate(l.statement.date)} · ledger that day</td>
+            <td className="num subtle" style={{ paddingTop: 10 }}>{money(l.statement.balance)} · {money(l.statement.ledger)}
+              {Math.abs(l.statement.difference) >= 0.01 && <div style={{ color: "var(--neg)" }}>off by {money(l.statement.difference)}</div>}</td></tr>}
+        </tbody></table>
+        {open && <table style={{ marginTop: 8 }}><thead><tr><th>Date</th><th>Entry</th><th>Type</th><th className="num">Amount</th></tr></thead>
+          <tbody>{l.detail.map((d, i) => <tr key={i}><td className="subtle nowrap">{fmtDate(d.date)}</td><td>{d.memo}<span className="mono subtle"> {d.ref}</span></td>
+            <td className="subtle">{KIND[d.kind]}</td><td className="num">{money(d.amount)}</td></tr>)}</tbody></table>}
+      </div>)}
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      From the ledger: draws are cash received on the loan, payments cash paid to it, interest and fees what the lender charged (posted from each statement under
+      Line of Credit). Balances are what's owed. The statement check compares the ledger's balance on the latest statement's closing date with the lender's new balance.
     </div>
   </ReportCard>;
 }

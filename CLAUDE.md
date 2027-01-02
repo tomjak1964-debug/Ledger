@@ -297,6 +297,7 @@ What's built, one line each; the detail of every entry is in **`docs/FEATURES.md
 - Comparative statements
 - Statement of owner's equity
 - Fixed assets and depreciation
+- Loan schedule
 - Payroll comes in from ADP
 - Not built (candidates for next work)
 

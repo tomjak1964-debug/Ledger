@@ -1156,3 +1156,11 @@ and gain / loss is booked by journal entry (the dialog says how). **Reports → 
 Schedule**: per asset, cost, accumulated at the start, the period's depreciation, accumulated and book value at the
 end, the CPA's tax figure for the year — and the tie to the ledger (register cost against the fixed asset accounts;
 worked-out depreciation against what's posted).
+
+**Loan schedule** (Rev 2.27, `calc/loanSchedule.js`; Reports → Financial Statements and Banking & Credit Cards → Loan
+Schedule): each loan set up under Line of Credit, for the range, from the ledger — opening balance, draws (cash
+received), interest (its interest account), fees (its fee account or any other expense), payments (cash paid), other,
+closing — each entry on the loan account split by its other side. Two checks: the pieces add up to the closing
+balance, and the ledger's balance on the latest statement's closing date equals the lender's new balance (badge:
+*Ties to the … statement*). *Show detail* lists every entry. The statement-by-statement view stays as Line of Credit
+Statements.

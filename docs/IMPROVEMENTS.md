@@ -51,7 +51,7 @@ What the tax return needs and an audit looks at. Work in this order.
       end of year (Schedule L); cash-basis titles ("… — Cash Basis").
 - [x] **Statement of owner's equity** (Rev 2.25) — opening equity, net income, contributions, distributions, closing; ties to
       the balance sheet (M-2 / capital accounts).
-- [ ] **Fixed assets & depreciation** — asset register (date, cost, category, method, life, business-use %,
+- [x] **Fixed assets & depreciation** (Rev 2.26, migration 048) — asset register (date, cost, category, method, life, business-use %,
       disposal), depreciation schedule, the year's book depreciation posted as one journal entry; tax depreciation
       recorded as the CPA decides.
 - [ ] **Loan schedule / year summary** — line of credit (and any loan): opening, advances, payments, interest and

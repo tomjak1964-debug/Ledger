@@ -1096,7 +1096,10 @@ export function useLedger(session, onError) {
         bill.ref = ref;
         if (!(bill.expenseAccount || "").trim()) bill.expenseAccount = expenseAccountOfBill(dbRef.current, bill);
         if (isNew) bill.number = dbRef.current.settings.billPrefix + "-" + pad4(await claimNumber("bill"));
-        th(await supabase.from("bills").upsert(A.billToRow(bill)));
+        // The database may approve it (an admin saving a bill over the approval limit — migration 050), or clear an
+        // approval (a member raising its amount): take its word for that.
+        const row = th(await supabase.from("bills").upsert(A.billToRow(bill)).select("approved_at, approved_by").maybeSingle());
+        if (row) { bill.approvedAt = row.approved_at || ""; bill.approvedBy = row.approved_by || ""; }
         setDb(d => ({ ...d, bills: upsertList(d.bills, bill) }));
         return bill;
       } catch (e) { return fail(e); }
@@ -1545,6 +1548,15 @@ export function useLedger(session, onError) {
         } catch (_) { /* reported below */ }
         return fail(e);
       }
+    },
+    /* ---- bill approvals (migration 050) — the database allows only an admin ---- */
+    async approveBill(bill) {
+      try {
+        const row = th(await supabase.from("bills").update({ approved_at: new Date().toISOString(), approved_by: session.user.email })
+          .eq("id", bill.id).select("approved_at, approved_by").maybeSingle());
+        setDb(d => ({ ...d, bills: d.bills.map(b => b.id === bill.id ? { ...b, approvedAt: row?.approved_at || "", approvedBy: row?.approved_by || "" } : b) }));
+        return true;
+      } catch (e) { return fail(e); }
     },
     /* ---- budgets (migration 049, calc/budget.js) ---- */
     // A year's budget saved in one go: rows with any amount are kept (one per account), rows brought to all zeros

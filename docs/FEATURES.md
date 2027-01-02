@@ -1225,3 +1225,12 @@ as they are) and named by when they were taken ("Receipt 2027-01-02 14-05.jpg").
 attachments before it's saved (Attachments' `pending` mode) and uploads them on Save. **Expenses → New from Receipt
 Photo** opens the camera first, then the new expense with the photo waiting on it. Field's job-expense photo is shrunk
 the same way.
+
+**Bill approvals** (Rev 2.36, migration 050): a vendor bill over the approval limit (Settings → Accounts → *Approval
+needed over*, `settings.accounts.billApprovalLimit`, $5,000; blank turns it off) must be approved by an admin before
+it can be paid. The database enforces it (`guard_bill_payment` on payments, `guard_bill_approval` on bills): a
+payment on an unapproved bill over the limit is refused — Pay Bills, a single payment, the statement import alike —
+only an admin can set `approved_at` / `approved_by`, a bill an admin saves over the limit is approved as they save
+it, and a member raising an approved bill's amount clears the approval. In the app: *Needs approval* on the bill
+(Payables list and Pay Bills, where it can't be ticked), **Approve** for admins on the row (`actions.approveBill`).
+The 120 bills in the books when it went live were stamped "In the books before approvals began".

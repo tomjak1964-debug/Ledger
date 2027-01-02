@@ -471,6 +471,11 @@ function AccountsTab({ db, s, set, readOnly, saveAll }) {
           {a.lockDate && <button className="btn ghost" disabled={readOnly} onClick={() => setA("lockDate", "")}>Remove Lock</button>}
         </div>
       </div>
+      <h4 style={{ margin: "12px 0 4px" }}>Bill approvals</h4>
+      <p className="subtle" style={{ marginTop: 0 }}>A vendor bill over this amount has to be approved by an admin before it can be paid — in Pay Bills, a single payment or
+        the bank statement import; the database enforces it. A bill an admin enters is approved as they save it. Blank turns approvals off.</p>
+      <div className="row"><Field label="Approval needed over" hint={a.billApprovalLimit ? "Bills over " + money(Number(a.billApprovalLimit)) + " need an admin's approval" : "Blank — no approvals"}>
+        <input className="input mono" type="number" step="any" value={a.billApprovalLimit ?? ""} disabled={readOnly} onChange={e => setA("billApprovalLimit", e.target.value)} placeholder="5000" /></Field></div>
       <button className="btn primary" disabled={readOnly} onClick={saveAll}><Ico d={ICONS.check} size={15} />Save Settings</button>
     </div>
   </div>;

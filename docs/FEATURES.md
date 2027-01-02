@@ -1193,3 +1193,10 @@ year> actuals* with a % change, or type a yearly figure in Total to spread it ev
 (rows brought to zero are removed). **Reports → Financial Statements → Budget vs Actual**: the income statement for
 the range against the budget for the same dates (partial months prorated by days) — actual, budget, over / (under) in
 green where it helps profit and red where it hurts, % of budget; account lines drill to the General Ledger.
+
+**Profit by customer** (Rev 2.31, `calc/customerProfit.js`; Reports → Financial Statements and Accounts Receivable):
+each customer's revenue for the range from the ledger — the income-account side of their invoices and receipts, so it
+follows the cash / accrual basis and leaves sales tax out — against the direct costs of their jobs dated in the range
+(`jobCostItems`: bills, expenses, time, journal lines and manual costs tagged to the job), split material / labor /
+other, with gross profit, margin and job count; filter to one customer. Overhead isn't spread. On the live books the
+customers' revenue adds up to the Income Statement's.

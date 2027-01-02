@@ -301,6 +301,7 @@ What's built, one line each; the detail of every entry is in **`docs/FEATURES.md
 - Year-end package for the CPA
 - Drill-down from reports
 - Budgets vs actuals
+- Profit by customer
 - Payroll comes in from ADP
 - Not built (candidates for next work)
 

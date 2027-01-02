@@ -67,7 +67,7 @@ What a premier package is expected to have. Work in this order.
       invoice / bill / expense / journal entry; an Income Statement, Balance Sheet or Trial Balance account the
       General Ledger on that account for the same dates.
 - [x] **Journal report** (Rev 2.28, General Ledger group; in the year-end package).
-- [ ] **Budgets vs actuals** — a yearly budget by account and month; the Income Statement against it.
+- [x] **Budgets vs actuals** (Rev 2.30, migration 049) — a yearly budget by account and month; the Income Statement against it.
 - [ ] **P&L by customer / by job** — revenue and direct cost by customer for a range (Job Costing covers jobs).
 - [ ] **Use tax** — flag taxable purchases made without Michigan tax; a use-tax accrual report for the 5080 / 5081.
 - [ ] **Tax-return tags (M-1 helper)** — mark accounts or lines as 50% meals, penalties, officer life insurance, so

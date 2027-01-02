@@ -17,6 +17,7 @@ import { supabase } from "../lib/supabaseClient.js";
 import { depreciationSchedule } from "../calc/depreciation.js";
 import { loanSchedule } from "../calc/loanSchedule.js";
 import { budgetVsActual } from "../calc/budget.js";
+import { profitByCustomer } from "../calc/customerProfit.js";
 import { payrollAccounts } from "../calc/close.js";
 import { PAYROLL_REF } from "../lib/payroll.js";
 import { AUDIT_TABLES, recordLabel, changesOf } from "../lib/auditTrail.js";
@@ -68,6 +69,7 @@ export const REPORTS = {
   dep: { label: "Depreciation Schedule", blurb: "Each fixed asset: cost, accumulated depreciation at the start, this period's book depreciation, book value at the end, disposals, and the tax depreciation your CPA recorded — tied to the ledger.", party: null, Render: DepreciationReport },
   loanSched: { label: "Loan Schedule", blurb: "Each loan and line of credit for the range: opening balance, draws, payments, interest and fees, closing balance — tied to the lender's statement.", party: null, Render: LoanScheduleReport },
   bva: { label: "Budget vs Actual", blurb: "Each account's actual for the range against its budget (System → Budgets): the difference, and % of budget — favorable in green.", party: null, Render: BudgetVsActualReport },
+  custProfit: { label: "Profit by Customer", blurb: "Each customer's revenue for the range against the direct costs of their jobs — material, labor, other — with gross profit and margin.", party: "customer", Render: ProfitByCustomerReport },
   bs: { label: "Balance Sheet", blurb: "Assets, liabilities and capital as of the end of the range — with the year's income rolled into Retained Earnings once the year has closed.", party: null, asOf: true, Render: BalanceSheetReport },
   is: { label: "Income Statement", blurb: "The standard statement: revenues, cost of sales, gross profit, expenses and net income by account, for the range and year to date, on the basis set in Settings → Accounts.", party: null, Render: IncomeStatementReport },
   bankRegister: { label: "Bank Register", blurb: "The checking account (or any cash account) like a checkbook: opening balance, every deposit and payment with its reference and payee, the running balance, and the statement it cleared on.", party: null, Render: BankRegisterReport },
@@ -85,11 +87,11 @@ export const REPORTS = {
 };
 
 const CATEGORIES = [
-  { key: "ar", label: "Accounts Receivable", icon: ICONS.ar, blurb: "Customers, what they owe, what they've paid, and sales tax.", reports: ["ar", "customers", "salesOrders", "receipts", "statement", "tax"] },
+  { key: "ar", label: "Accounts Receivable", icon: ICONS.ar, blurb: "Customers, what they owe, what they've paid, and sales tax.", reports: ["ar", "customers", "custProfit", "salesOrders", "receipts", "statement", "tax"] },
   { key: "ap", label: "Accounts Payable", icon: ICONS.ap, blurb: "Vendors, open bills, the checks that paid them, and the 1099s.", reports: ["ap", "payments", "v1099"] },
   { key: "payroll", label: "Payroll", icon: ICONS.contacts, blurb: "Wages and payroll taxes.", reports: ["payrollSum"] },
   { key: "gl", label: "General Ledger", icon: ICONS.catalog, blurb: "Account activity and the trial balance, posted from the documents and the journal entries booked by hand.", reports: ["gl", "journal", "tb"] },
-  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "bva", "eq", "dep", "loanSched", "pl", "ie"] },
+  { key: "financial", label: "Financial Statements", icon: ICONS.reports, blurb: "The balance sheet, the income statement (also listed as Profit & Loss — the same report), the statement of owner's equity and cash in versus cash out.", reports: ["bs", "is", "bva", "custProfit", "eq", "dep", "loanSched", "pl", "ie"] },
   { key: "inventory", label: "Inventory", icon: ICONS.catalog, blurb: "Stock on hand and item movement.", reports: [] },
   { key: "jobs", label: "Job Reports", icon: ICONS.job, blurb: "Where each job stands, and what it cost against what it was sold for.", reports: ["jobTracking", "proposals", "jobCosting"] },
   { key: "recon", label: "Banking & Credit Cards", icon: ICONS.check, blurb: "The bank register and its reconciliations, what hasn't cleared, the credit cards and the line of credit.", reports: ["bankRegister", "outstanding", "reconSummary", "cardStatements", "cardActivity", "locStatements", "loanSched"] },
@@ -986,6 +988,49 @@ function BudgetVsActualReport({ db, from, to, rangeLabel: label, drill }) {
       </tbody></table>
     <div className="card-body subtle" style={{ paddingTop: 10 }}>
       Green where the difference helps profit (more revenue, less cost), red where it hurts. A range that covers part of a month takes that share of the month's budget by days.
+    </div>
+  </ReportCard>;
+}
+
+/* ---------- Profit by Customer (calc/customerProfit.js) ----------
+   Revenue per customer from the ledger (their invoices / receipts, on the
+   books' basis, sales tax left out) against the direct costs of their jobs
+   dated in the range; gross profit and margin. Overhead isn't spread. */
+function ProfitByCustomerReport({ db, from, to, partyId, rangeLabel: label }) {
+  const r0 = profitByCustomer(db, from, to);
+  const rows = partyId ? r0.rows.filter(x => x.customerId === partyId) : r0.rows;
+  const { sorted, sort, onSort } = useTableSort(rows, {
+    customer: x => x.customer, revenue: x => x.revenue, material: x => x.material, labor: x => x.labor, other: x => x.other,
+    cost: x => x.cost, profit: x => x.profit, margin: x => x.margin ?? -1e9, jobs: x => x.jobs,
+  }, { key: "revenue", dir: "desc" });
+  const tot = k => round2(rows.reduce((s, x) => s + x[k], 0));
+  const totRev = tot("revenue"), totProfit = tot("profit");
+  const pctTxt = v => (v == null ? "—" : v.toFixed(1) + "%");
+  const exportCSV = () => downloadCSV("profit-by-customer", ["Customer", "Revenue", "Material", "Labor", "Other direct", "Direct cost", "Gross profit", "Margin %", "Jobs"],
+    sorted.map(x => [x.customer, x.revenue.toFixed(2), x.material.toFixed(2), x.labor.toFixed(2), x.other.toFixed(2), x.cost.toFixed(2), x.profit.toFixed(2), x.margin == null ? "" : x.margin.toFixed(1), String(x.jobs)]), label);
+  return <ReportCard title={basisTitle(db, "Profit by Customer")} rangeLabel={label} right={<button className="btn sm no-print" onClick={exportCSV}>Export Excel</button>}>
+    {rows.length === 0 ? <Empty icon={ICONS.contacts} title="Nothing in this range" msg="No customer revenue or job costs fall in these dates." />
+      : <table><thead><tr>
+        <SortTh label="Customer" col="customer" sort={sort} onSort={onSort} />
+        <SortTh label="Revenue" col="revenue" sort={sort} onSort={onSort} num />
+        <SortTh label="Material" col="material" sort={sort} onSort={onSort} num />
+        <SortTh label="Labor" col="labor" sort={sort} onSort={onSort} num />
+        <SortTh label="Other direct" col="other" sort={sort} onSort={onSort} num />
+        <SortTh label="Gross profit" col="profit" sort={sort} onSort={onSort} num />
+        <SortTh label="Margin" col="margin" sort={sort} onSort={onSort} num />
+        <SortTh label="Jobs" col="jobs" sort={sort} onSort={onSort} num /></tr></thead>
+        <tbody>{sorted.map(x => <tr key={x.customerId || "none"}>
+          <td style={{ fontWeight: 600 }}>{x.customer}</td><td className="num">{money(x.revenue)}</td><td className="num">{money(x.material)}</td>
+          <td className="num">{money(x.labor)}</td><td className="num">{money(x.other)}</td>
+          <td className="num" style={{ fontWeight: 600, color: x.profit < 0 ? "var(--neg)" : undefined }}>{money(x.profit)}</td>
+          <td className="num subtle">{pctTxt(x.margin)}</td><td className="num subtle">{x.jobs || "—"}</td></tr>)}
+          <tr style={{ fontWeight: 700 }}><td style={{ borderTop: "2px solid var(--ink)" }}>Total</td>
+            {["revenue", "material", "labor", "other", "profit"].map(k => <td key={k} className="num" style={{ borderTop: "2px solid var(--ink)" }}>{money(tot(k))}</td>)}
+            <td className="num" style={{ borderTop: "2px solid var(--ink)" }}>{pctTxt(totRev > 0.005 ? (totProfit / totRev) * 100 : null)}</td>
+            <td className="num" style={{ borderTop: "2px solid var(--ink)" }}>{tot("jobs") || "—"}</td></tr></tbody></table>}
+    <div className="card-body subtle" style={{ paddingTop: 10 }}>
+      Revenue is what the ledger shows from each customer's invoices and receipts ({basisLabel(db.settings).toLowerCase()}, sales tax left out). Direct costs are
+      the bills, expenses, time and entries tagged to their jobs, dated in the range — as in Job Costing. Overhead that isn't on a job isn't spread, so this is gross profit.
     </div>
   </ReportCard>;
 }

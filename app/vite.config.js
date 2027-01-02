@@ -63,8 +63,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         globIgnores: ['reset.html', 'version.json'],   // version.json must always come from the server
-        // The app bundle passed Workbox's 2 MiB default in Rev 2.23; at 3 MiB it is still cached for offline use.
-        // Splitting the views into lazy chunks would bring it back down.
+        // Headroom over Workbox's 2 MiB default. Since Rev 2.34 the pages load as their own chunks (App.jsx lazyPage),
+        // so the app script is ~1.2 MB; every chunk is still precached for offline use.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         // The app shell answers for /app...; the landing page and /reset are
         // served as themselves.

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import IOSPrintHost from "./components/IOSPrintHost.jsx";
 import { useUpdateNudge } from "./lib/version.js";
 import RevisionFoot from "./components/RevisionFoot.jsx";
@@ -13,34 +13,41 @@ import { Ico, ICONS, Modal, BrandMark } from "./components/ui.jsx";
 import DocumentView from "./components/DocumentView.jsx";
 import GlobalSearch from "./components/GlobalSearch.jsx";
 import Dashboard from "./views/Dashboard.jsx";
-import ReportsView from "./views/Reports.jsx";
-import ProposalsView from "./views/Proposals.jsx";
-import MachineRatesView from "./views/MachineRates.jsx";
-import SystemRatesView from "./views/SystemRates.jsx";
-import QuotesView from "./views/Quotes.jsx";
-import SalesOrdersView from "./views/SalesOrders.jsx";
-import JobsView from "./views/Jobs.jsx";
-import WeissValidationView from "./views/WeissValidation.jsx";   // TEMPORARY (migration 046)
-import TasksView from "./views/Tasks.jsx";
-import TimeTrackingView from "./views/TimeTracking.jsx";
-import FieldView from "./views/Field.jsx";
-import InvoicesView from "./views/Invoices.jsx";
-import ReceivablesView from "./views/Receivables.jsx";
-import PurchaseOrdersView from "./views/PurchaseOrders.jsx";
-import PayablesView from "./views/Payables.jsx";
-import PaymentsView from "./views/Payments.jsx";
-import ExpensesView from "./views/Expenses.jsx";
-import ContactsView from "./views/Contacts.jsx";
-import CatalogView from "./views/Catalog.jsx";
-import SettingsView from "./views/Settings.jsx";
-import AccountsView from "./views/Accounts.jsx";
-import JournalEntriesView from "./views/JournalEntries.jsx";
-import FixedAssetsView from "./views/FixedAssets.jsx";
-import BudgetsView from "./views/Budgets.jsx";
-import BankReconciliationView from "./views/BankReconciliation.jsx";
-import CreditCardsView from "./views/CreditCards.jsx";
-import LineOfCreditView from "./views/LineOfCredit.jsx";
-import MonthEndCloseView from "./views/MonthEndClose.jsx";
+// Every page but the dashboard loads when it's first opened, so the app starts on a small script (and stays under
+// the offline cache's size limit). The service worker precaches every chunk, so pages still open offline. A chunk
+// that can't be fetched — a new version deployed since this tab loaded — reloads the app once instead of failing.
+const lazyPage = load => lazy(() => load().then(m => { try { sessionStorage.removeItem("chunk-reload"); } catch { /* storage blocked */ } return m; }).catch(err => {
+  try { if (!sessionStorage.getItem("chunk-reload")) { sessionStorage.setItem("chunk-reload", "1"); window.location.reload(); return new Promise(() => {}); } } catch { /* storage blocked */ }
+  throw err;
+}));
+const ReportsView = lazyPage(() => import("./views/Reports.jsx"));
+const ProposalsView = lazyPage(() => import("./views/Proposals.jsx"));
+const MachineRatesView = lazyPage(() => import("./views/MachineRates.jsx"));
+const SystemRatesView = lazyPage(() => import("./views/SystemRates.jsx"));
+const QuotesView = lazyPage(() => import("./views/Quotes.jsx"));
+const SalesOrdersView = lazyPage(() => import("./views/SalesOrders.jsx"));
+const JobsView = lazyPage(() => import("./views/Jobs.jsx"));
+const WeissValidationView = lazyPage(() => import("./views/WeissValidation.jsx"));   // TEMPORARY (migration 046)
+const TasksView = lazyPage(() => import("./views/Tasks.jsx"));
+const TimeTrackingView = lazyPage(() => import("./views/TimeTracking.jsx"));
+const FieldView = lazyPage(() => import("./views/Field.jsx"));
+const InvoicesView = lazyPage(() => import("./views/Invoices.jsx"));
+const ReceivablesView = lazyPage(() => import("./views/Receivables.jsx"));
+const PurchaseOrdersView = lazyPage(() => import("./views/PurchaseOrders.jsx"));
+const PayablesView = lazyPage(() => import("./views/Payables.jsx"));
+const PaymentsView = lazyPage(() => import("./views/Payments.jsx"));
+const ExpensesView = lazyPage(() => import("./views/Expenses.jsx"));
+const ContactsView = lazyPage(() => import("./views/Contacts.jsx"));
+const CatalogView = lazyPage(() => import("./views/Catalog.jsx"));
+const SettingsView = lazyPage(() => import("./views/Settings.jsx"));
+const AccountsView = lazyPage(() => import("./views/Accounts.jsx"));
+const JournalEntriesView = lazyPage(() => import("./views/JournalEntries.jsx"));
+const FixedAssetsView = lazyPage(() => import("./views/FixedAssets.jsx"));
+const BudgetsView = lazyPage(() => import("./views/Budgets.jsx"));
+const BankReconciliationView = lazyPage(() => import("./views/BankReconciliation.jsx"));
+const CreditCardsView = lazyPage(() => import("./views/CreditCards.jsx"));
+const LineOfCreditView = lazyPage(() => import("./views/LineOfCredit.jsx"));
+const MonthEndCloseView = lazyPage(() => import("./views/MonthEndClose.jsx"));
 import RateSheetDoc from "./components/RateSheetDoc.jsx";
 import BankingSheetDoc from "./components/BankingSheetDoc.jsx";
 
@@ -284,6 +291,7 @@ export default function App({ session }) {
         </div>
       </div>
       <div className="content">
+        <Suspense fallback={<div className="subtle" style={{ padding: 24 }}>Loading…</div>}>
         {activeView === "dashboard" && <Dashboard {...props} />}
         {activeView === "reports" && <ReportsView {...props} reportRequest={reportRequest} />}
         {activeView === "proposals" && <ProposalsView {...props} />}
@@ -316,6 +324,7 @@ export default function App({ session }) {
         {activeView === "loans" && <LineOfCreditView {...props} />}
         {activeView === "close" && <MonthEndCloseView {...props} />}
         {activeView === "settings" && <SettingsView {...props} />}
+        </Suspense>
       </div>
     </div>
 

@@ -25,3 +25,13 @@ test("customer / vendor pick lists read A to Z, inactive left out unless already
   assert.deepEqual(pickable(list, "3").map(c => c.id), ["4", "2", "3", "6", "5", "1"]);
   assert.equal(list[0].id, "1");   // the caller's list isn't reordered
 });
+
+test("bill approvals: over the limit and not approved can't be paid; at or under the limit, or approved, can", async () => {
+  const { needsApproval, billApprovalLimit } = await import("../src/calc/accounts.js");
+  const settings = { accounts: { billApprovalLimit: "5000" } };
+  assert.equal(billApprovalLimit(settings), 5000);
+  assert.equal(needsApproval(settings, { amount: 6000 }), true);
+  assert.equal(needsApproval(settings, { amount: 5000 }), false);
+  assert.equal(needsApproval(settings, { amount: 6000, approvedAt: "2027-01-02T10:00:00Z" }), false);
+  assert.equal(needsApproval({ accounts: {} }, { amount: 60000 }), false);   // no limit set: approvals off
+});

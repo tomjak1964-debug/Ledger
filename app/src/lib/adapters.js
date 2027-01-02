@@ -160,6 +160,8 @@ export const billFromRow = (r, payments) => ({
   amount: num(r.amount), ref: r.ref, notes: r.notes, salesOrderId: r.sales_order_id || "",
   purchaseOrderId: r.purchase_order_id || "", payments: payments || [], expenseAccount: r.expense_account || "",
   costCategory: r.cost_category || "", lines: Array.isArray(r.lines) ? r.lines : [],
+  // Approval (migration 050) — set only by an admin, through actions.approveBill; billToRow never sends it.
+  approvedAt: r.approved_at || "", approvedBy: r.approved_by || "",
 });
 
 /* ---- purchase orders ---- */

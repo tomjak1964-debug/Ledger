@@ -51,6 +51,7 @@ export const DEFAULT_ACCOUNT_SETTINGS = {
   expense: "6750",          // Control Panel Expenses — a vendor with no expense account of their own
   retainedEarnings: "3910", // where income, cost, expense and distribution balances close to at year-end
   fiscalYearEndMonth: 12,   // the fiscal year ends on the last day of this month
+  billApprovalLimit: "",    // a bill over this needs an admin's approval before it's paid (migration 050); blank = none
 };
 export const accountSettings = settings => ({ ...DEFAULT_ACCOUNT_SETTINGS, ...(settings?.accounts || {}) });
 export const isCashBasis = settings => accountSettings(settings).basis !== "accrual";
@@ -189,3 +190,7 @@ export const DEFAULT_ACCOUNTS = [
   ["7100", "Gain/Loss - Sale of Assets Exp", "Expenses"],
   ["7150", "Interest Expense", "Expenses"],
 ].map(([number, name, type], i) => ({ number, name, type, active: true, sort: i }));
+
+// A bill that can't be paid yet: over the approval limit and not approved (migration 050 enforces it too).
+export const billApprovalLimit = settings => { const v = Number(accountSettings(settings).billApprovalLimit); return v > 0 ? v : null; };
+export const needsApproval = (settings, bill) => { const lim = billApprovalLimit(settings); return !!lim && (Number(bill.amount) || 0) > lim + 0.005 && !bill.approvedAt; };

@@ -18,7 +18,7 @@ import RemittanceView from "../components/RemittanceView.jsx";
 import EmailModal from "../components/EmailModal.jsx";
 import AccountSelect from "../components/AccountSelect.jsx";
 import { JobSelect, CostCategorySelect, jobOptionLabel } from "../components/JobCostPicker.jsx";
-import { expenseAccountOfBill, accountLabel, accountSettings } from "../calc/accounts.js";
+import { expenseAccountOfBill, accountLabel, accountSettings, needsApproval, billApprovalLimit } from "../calc/accounts.js";
 
 // The date a bill was settled — the last payment on it.
 const paidDate = (b) => (b.payments || []).map(p => p.date).filter(Boolean).sort().pop() || "";
@@ -49,7 +49,9 @@ export function copyBillDraft(db, b) {
   };
 }
 
-export default function PayablesView({ db, actions, toast, readOnly, go, editRequest, clearEditRequest }) {
+export default function PayablesView({ db, actions, toast, readOnly, go, editRequest, clearEditRequest, isAdmin }) {
+  // Bill approvals (migration 050): a bill over the limit waits for an admin before it can be paid.
+  const approve = async b => { if (await actions.approveBill(b)) toast(`${b.number} approved — it can be paid`); };
   const [emailRemit, setEmailRemit] = useState(null); // {bill, payment}
   const [viewRemit, setViewRemit] = useState(null);   // remittance args on screen
   const [payRun, setPayRun] = useState(false);
@@ -156,12 +158,13 @@ export default function PayablesView({ db, actions, toast, readOnly, go, editReq
             return <tr key={b.id}>
               <td className="doc-id">{b.number}</td><td>{nameOf(db, b.vendorId)}</td><td className="mono subtle">{b.ref || "—"}</td>
               <td className="subtle nowrap">{fmtDate(b.date)}</td><td className="subtle nowrap">{fmtDate(b.dueDate)}</td>
-              <td><Badge status={billStatus(b)} /></td>
+              <td><Badge status={billStatus(b)} />{!done && needsApproval(db.settings, b) && <div><span className="badge amber" title={`Over the ${money(billApprovalLimit(db.settings))} approval limit — an admin approves it before it can be paid`}><span className="dot"></span>Needs approval</span></div>}</td>
               <td className="subtle">{done && paidDate(b) ? fmtDate(paidDate(b)) : "—"}</td>
               <td className="num">{money(Number(b.amount) || 0)}</td>
               <td className="num" style={{ fontWeight: 600 }}>{money(bal)}</td>
               <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                {!readOnly && bal > 0.005 && <button className="btn sm" onClick={() => setPay(b)}><Ico d={ICONS.money} size={14} />Pay</button>}
+                {!readOnly && bal > 0.005 && needsApproval(db.settings, b) && isAdmin && <button className="btn sm primary" onClick={() => approve(b)}><Ico d={ICONS.check} size={14} />Approve</button>}
+                {!readOnly && bal > 0.005 && !needsApproval(db.settings, b) && <button className="btn sm" onClick={() => setPay(b)}><Ico d={ICONS.money} size={14} />Pay</button>}
                 {(b.payments || []).length > 0 && <button className="btn ghost icon" title="Payments · print / email remittance" onClick={() => setPay(b)}><Ico d={ICONS.mail} size={15} /></button>}
                 {!readOnly && <button className="btn ghost icon" onClick={() => setEdit(withLines(b))} title="Edit"><Ico d={ICONS.edit} size={15} /></button>}
                 {!readOnly && <ActionMenu title="More actions">{close => <>
@@ -261,6 +264,7 @@ function groupSel(rows) {
 
 function PayBillsModal({ db, actions, toast, onClose }) {
   const openBills = db.bills.filter(b => (billBalance(b)) > 0.005);
+  const held = b => needsApproval(db.settings, b);   // over the approval limit, not approved: can't be ticked
   const [date, setDate] = useState(todayISO());
   const [cashAccount, setCashAccount] = useState("");   // blank = the default cash account (Checking)
   const [startChk, setStartChk] = useState(() => nextCheckNumber(db, db.settings));
@@ -294,7 +298,7 @@ function PayBillsModal({ db, actions, toast, onClose }) {
   const shows = r => !vendorF || r.bill.vendorId === vendorF;
   const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => shows(r));
   const hiddenTicked = rows.filter(r => r.sel && !shows(r)).length;
-  const setAll = (s) => setRows(rs => rs.map(r => shows(r) ? { ...r, sel: s } : r));
+  const setAll = (s) => setRows(rs => rs.map(r => shows(r) && !held(r.bill) ? { ...r, sel: s } : r));
   // One method for everything ticked, in one go.
   const setSelMethod = (m) => setRows(rs => rs.map(r => r.sel ? { ...r, method: m } : r));
   // Changing a row's method moves that vendor's other ticked rows with it —
@@ -319,7 +323,7 @@ function PayBillsModal({ db, actions, toast, onClose }) {
     const o = available[i];
     return o ? { ...r, discount: o.amount, amount: round2(Math.max(0, billBalance(r.bill) - o.amount)), sel: true } : r;
   }));
-  const sel = rows.filter(r => r.sel && (Number(r.amount) > 0 || Number(r.discount) > 0));
+  const sel = rows.filter(r => r.sel && !held(r.bill) && (Number(r.amount) > 0 || Number(r.discount) > 0));
   const total = sum(sel, r => Number(r.amount) || 0);
   const groups = groupSel(sel);
   const eGroups = groups.filter(g => g.method !== "Check");
@@ -501,8 +505,8 @@ function PayBillsModal({ db, actions, toast, onClose }) {
         const bal = billBalance(r.bill);
         const fit = applyAgainst(bal, r.amount, r.discount);
         return <tr key={r.bill.id}>
-          <td><input type="checkbox" checked={r.sel} onChange={e => upd(i, { sel: e.target.checked })} /></td>
-          <td style={{ fontWeight: 600, minWidth: 160 }}>{nameOf(db, r.bill.vendorId)}</td>
+          <td><input type="checkbox" checked={r.sel} disabled={held(r.bill)} title={held(r.bill) ? "Needs an admin's approval before it can be paid" : undefined} onChange={e => upd(i, { sel: e.target.checked })} /></td>
+          <td style={{ fontWeight: 600, minWidth: 160 }}>{nameOf(db, r.bill.vendorId)}{held(r.bill) && <div><span className="badge amber"><span className="dot"></span>Needs approval</span></div>}</td>
           <td className="mono subtle">{r.bill.ref || r.bill.number}</td>
           <td className="subtle nowrap">{fmtDate(r.bill.dueDate)}</td>
           <td className="num">{money(bal)}</td>

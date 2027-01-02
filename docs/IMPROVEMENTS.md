@@ -68,8 +68,8 @@ What a premier package is expected to have. Work in this order.
       General Ledger on that account for the same dates.
 - [x] **Journal report** (Rev 2.28, General Ledger group; in the year-end package).
 - [x] **Budgets vs actuals** (Rev 2.30, migration 049) — a yearly budget by account and month; the Income Statement against it.
-- [ ] **P&L by customer / by job** — revenue and direct cost by customer for a range (Job Costing covers jobs).
-- [ ] **Use tax** — flag taxable purchases made without Michigan tax; a use-tax accrual report for the 5080 / 5081.
+- [x] **P&L by customer / by job** (Rev 2.31, Profit by Customer; Job Costing covers jobs) — revenue and direct cost by customer for a range (Job Costing covers jobs).
+- [—] **Use tax** — skipped by Tom 2027-01-02. Was: flag taxable purchases made without Michigan tax; a use-tax accrual report for the 5080 / 5081.
 - [ ] **Tax-return tags (M-1 helper)** — mark accounts or lines as 50% meals, penalties, officer life insurance, so
       the CPA gets the book-to-tax items.
 - [ ] **Accountant access** — a read-only login for the CPA (the Viewer role nearly does it) and a report of
